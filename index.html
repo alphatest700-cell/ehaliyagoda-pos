@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Prestige Bikes — Ehaliyagoda</title>
+<meta name="theme-color" content="#D31D24">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PB Ehaliyagoda">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./img/icon-192.png">
+<link rel="apple-touch-icon" href="./img/icon-192.png">
+<link rel="stylesheet" href="./css/app.css">
+</head>
+<body class="min-h-screen">
+
+<div id="toast-stack"></div>
+<div id="modal-root"></div>
+<div id="sheet-root"></div>
+
+<div class="flex">
+  <!-- SIDEBAR (desktop) -->
+  <aside id="sidebar" class="hidden md:flex flex-col h-screen sticky top-0 p-5 shrink-0">
+    <div class="mb-6 px-1">
+      <img src="./img/logo.png" alt="Prestige Bikes" class="h-9 w-auto rounded-md object-contain bg-black/80 p-1">
+      <p class="text-[10px] uppercase tracking-[.15em] opacity-50 font-semibold mt-2">Ehaliyagoda Branch</p>
+    </div>
+
+    <nav class="flex flex-col gap-1 flex-1 overflow-y-auto">
+      <div onclick="openFeature('dashboard')" data-nav="dashboard" class="nav-item active"><span>📊</span><span>Dashboard</span></div>
+      <div onclick="openFeature('inventory')" data-nav="inventory" class="nav-item"><span>🏍️</span><span>Stock</span></div>
+      <div onclick="openFeature('sales')" data-nav="sales" class="nav-item"><span>💰</span><span>Sell</span></div>
+      <div onclick="openFeature('docs')" data-nav="docs" class="nav-item"><span>📜</span><span>Documents</span></div>
+      <div onclick="openFeature('reservations')" data-nav="reservations" class="nav-item"><span>🔖</span><span>Reservations</span></div>
+      <div onclick="openFeature('purchase')" data-nav="purchase" class="nav-item"><span>🛒</span><span>Purchase</span></div>
+      <div onclick="openFeature('grn')" data-nav="grn" class="nav-item"><span>📦</span><span>Goods Purchase</span></div>
+      <div onclick="openFeature('suppliers')" data-nav="suppliers" class="nav-item"><span>🏭</span><span>Suppliers</span></div>
+      <div onclick="openFeature('payables')" data-nav="payables" class="nav-item"><span>💳</span><span>Payables</span></div>
+      <div onclick="openFeature('reports')" data-nav="reports" class="nav-item"><span>📈</span><span>Reports</span></div>
+      <div onclick="openFeature('returns')" data-nav="returns" class="nav-item"><span>↩️</span><span>Return to HO</span></div>
+      <div onclick="openFeature('customers')" data-nav="customers" class="nav-item"><span>👤</span><span>Customers</span></div>
+      <div onclick="openFeature('summary')" data-nav="summary" class="nav-item"><span>📑</span><span>Summary</span></div>
+      <div onclick="openFeature('settings')" data-nav="settings" class="nav-item"><span>⚙️</span><span>Settings</span></div>
+    </nav>
+
+    <button id="install-btn" onclick="installApp()" class="nav-item justify-center mt-2 hidden"><span>⬇️</span><span>Install App</span></button>
+    <button onclick="toggleDark()" class="nav-item justify-center mt-1"><span id="dark-icon">🌙</span><span id="dark-label">Night Mode</span></button>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="flex-1 min-w-0 min-h-screen p-4 pb-28 md:p-8">
+    <div class="md:hidden flex items-center justify-between mb-4">
+      <img src="./img/logo.png" alt="Prestige Bikes" class="h-8 w-auto rounded bg-black/80 p-0.5">
+      <button onclick="toggleDark()" class="tap surface rounded-xl px-3 text-sm font-bold" aria-label="Toggle night mode">🌓</button>
+    </div>
+
+    <div class="mb-5">
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <p class="text-[11px] uppercase tracking-[.15em] opacity-50 font-semibold">Prestige Bikes — Ehaliyagoda Branch</p>
+        <div id="net-badges" class="flex gap-1.5 shrink-0" aria-live="polite"></div>
+      </div>
+      <h1 id="page-heading" class="font-display text-2xl md:text-3xl font-bold">Dashboard</h1>
+    </div>
+
+    <div id="stat-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-6"></div>
+
+    <section id="module-container" class="open surface rounded-3xl p-4 md:p-7 shadow-xl">
+      <div class="mb-5 border-b border-[#D31D24]/20 pb-3">
+        <h2 id="module-title" class="font-display text-lg font-bold text-[#D31D24] tracking-wide uppercase">Recent Sales</h2>
+      </div>
+      <div id="module-content"></div>
+    </section>
+  </main>
+</div>
+
+<!-- BOTTOM TAB BAR (mobile) -->
+<nav id="tabbar" class="md:hidden fixed inset-x-0 bottom-0 z-[60] grid grid-cols-5 surface">
+  <button onclick="openFeature('dashboard')" data-nav="dashboard" class="tab-item active"><span class="text-lg">🏠</span><span>Home</span></button>
+  <button onclick="openFeature('inventory')" data-nav="inventory" class="tab-item"><span class="text-lg">🏍️</span><span>Stock</span></button>
+  <button onclick="openFeature('sales')" data-nav="sales" class="tab-item"><span class="text-lg">💰</span><span>Sell</span></button>
+  <button onclick="openFeature('docs')" data-nav="docs" class="tab-item"><span class="text-lg">📜</span><span>Docs</span></button>
+  <button onclick="openMoreSheet()" data-nav="more" class="tab-item"><span class="text-lg">☰</span><span>More</span></button>
+</nav>
+
+<script src="./vendor/xlsx.full.min.js"></script>
+<script src="./vendor/jspdf.umd.min.js"></script>
+<script src="./vendor/jspdf.plugin.autotable.min.js"></script>
+<script src="./vendor/pdf-lib.min.js"></script>
+<script src="./js/store.js"></script>
+<script src="./js/pdf.js"></script>
+<script src="./js/server.js"></script>
+<script src="./js/sync.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# Only the app goes into the public repo. Specs, notes and tests stay on the PC.
+*.md
+!README.md
+tests/
+css/input.css
+tailwind.config.js
+node_modules/
