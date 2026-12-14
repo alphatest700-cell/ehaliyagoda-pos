@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Prestige Bikes — Ehaliyagoda</title>
-<meta name="theme-color" content="#D31D24">
+<meta name="theme-color" content="#f7f6f5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PB Ehaliyagoda">
@@ -50,25 +50,24 @@
 
   <!-- MAIN -->
   <main class="flex-1 min-w-0 min-h-screen p-4 pb-28 md:p-8">
-    <div class="md:hidden flex items-center justify-between mb-4">
-      <img src="./img/logo.png" alt="Prestige Bikes" class="h-8 w-auto rounded bg-black/80 p-0.5">
-      <button onclick="toggleDark()" class="tap surface rounded-xl px-3 text-sm font-bold" aria-label="Toggle night mode">🌓</button>
-    </div>
-
-    <div class="mb-5">
-      <div class="flex items-center justify-between gap-2 mb-1">
-        <p class="text-[11px] uppercase tracking-[.15em] opacity-50 font-semibold">Prestige Bikes — Ehaliyagoda Branch</p>
-        <div id="net-badges" class="flex gap-1.5 shrink-0" aria-live="polite"></div>
+    <header class="flex items-center justify-between gap-2 mb-5">
+      <div class="flex items-center gap-2 min-w-0 overflow-hidden md:hidden">
+        <img src="./img/logo.png" alt="Prestige Bikes" class="h-8 w-auto rounded-lg bg-black p-1 shrink-0">
+        <p class="text-[11px] font-semibold text-muted leading-tight truncate">Ehaliyagoda<br>Branch</p>
       </div>
-      <h1 id="page-heading" class="font-display text-2xl md:text-3xl font-bold">Dashboard</h1>
-    </div>
-
-    <div id="stat-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-6"></div>
-
-    <section id="module-container" class="open surface rounded-3xl p-4 md:p-7 shadow-xl">
-      <div class="mb-5 border-b border-[#D31D24]/20 pb-3">
-        <h2 id="module-title" class="font-display text-lg font-bold text-[#D31D24] tracking-wide uppercase">Recent Sales</h2>
+      <div class="flex items-center gap-1.5 ml-auto shrink-0">
+        <div id="net-badges" class="flex gap-1.5" aria-live="polite"></div>
+        <button onclick="toggleDark()" class="md:hidden w-10 h-10 rounded-full surface flex items-center justify-center" aria-label="Toggle night mode">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
       </div>
+    </header>
+    <h1 id="page-heading" class="font-display text-[1.75rem] md:text-3xl leading-tight mb-4">Dashboard</h1>
+
+    <div id="stat-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-4 mb-6"></div>
+
+    <section id="module-container" class="open">
+      <h2 id="module-title" class="section-label mb-3">Recent Sales</h2>
       <div id="module-content"></div>
     </section>
   </main>
@@ -76,11 +75,11 @@
 
 <!-- BOTTOM TAB BAR (mobile) -->
 <nav id="tabbar" class="md:hidden fixed inset-x-0 bottom-0 z-[60] grid grid-cols-5 surface">
-  <button onclick="openFeature('dashboard')" data-nav="dashboard" class="tab-item active"><span class="text-lg">🏠</span><span>Home</span></button>
-  <button onclick="openFeature('inventory')" data-nav="inventory" class="tab-item"><span class="text-lg">🏍️</span><span>Stock</span></button>
-  <button onclick="openFeature('sales')" data-nav="sales" class="tab-item"><span class="text-lg">💰</span><span>Sell</span></button>
-  <button onclick="openFeature('docs')" data-nav="docs" class="tab-item"><span class="text-lg">📜</span><span>Docs</span></button>
-  <button onclick="openMoreSheet()" data-nav="more" class="tab-item"><span class="text-lg">☰</span><span>More</span></button>
+  <button onclick="openFeature('dashboard')" data-nav="dashboard" class="tab-item active"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg><span>Home</span></button>
+  <button onclick="openFeature('inventory')" data-nav="inventory" class="tab-item"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg><span>Stock</span></button>
+  <button onclick="openFeature('sales')" data-nav="sales" class="tab-item tab-sell" aria-label="Sell"><span class="sell-fab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>Sell</span></button>
+  <button onclick="openFeature('docs')" data-nav="docs" class="tab-item"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span>Docs</span></button>
+  <button onclick="openMoreSheet()" data-nav="more" class="tab-item"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span>More</span></button>
 </nav>
 
 <script src="./vendor/xlsx.full.min.js"></script>

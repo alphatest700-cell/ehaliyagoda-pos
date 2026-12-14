@@ -12,7 +12,31 @@ let currentModule = 'dashboard';
 const HO_VENDOR = 'Prestige Bikes Head Office';
 const PAY_METHODS = ['Cash', 'Bank Transfer', 'Card', 'Leasing DO'];
 const GRID = 'grid gap-3 md:grid-cols-2 xl:grid-cols-3';
-const H3 = 'font-bold text-[#D31D24] text-xs uppercase tracking-wide mb-3';
+const H3 = 'section-label mb-3';
+
+/* Line icons (Lucide-style, ISC) used by the dashboard, tab bar and More menu */
+const ICONS = {
+  bike:'<circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/>',
+  check:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  flag:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  bank:'<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z"/>',
+  truck:'<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  bag:'<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/>',
+  trend:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
+  card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+  cart:'<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  bookmark:'<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+  sliders:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  chevron:'<path d="m9 18 6-6-6-6"/>',
+};
+function icon(name, cls='ic'){ return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||''}</svg>`; }
 
 /* ----------------------------------------------------------------- helpers */
 function money(n){ return 'LKR ' + Number(n || 0).toLocaleString('en-LK', {maximumFractionDigits:0}); }
@@ -125,7 +149,7 @@ function openModal(title, bodyHtml, footerHtml){
     <div class="modal-backdrop" onclick="if(event.target===this)closeModal()">
       <div class="modal-card surface shadow-2xl p-6">
         <div class="flex justify-between items-center mb-4">
-          <h3 class="font-display text-lg font-bold text-[#D31D24] uppercase tracking-wide">${esc(title)}</h3>
+          <h3 class="text-lg font-bold">${esc(title)}</h3>
           <button onclick="closeModal()" class="tap px-3 text-sm opacity-60 hover:opacity-100" aria-label="Close">✕</button>
         </div>
         <div>${bodyHtml}</div>
@@ -191,13 +215,14 @@ function openFeature(type){
   window.scrollTo(0, 0);
 }
 function openMoreSheet(){
-  const items = [['payables','💳','Payables'],['reports','📈','Reports'],['grn','📦','Goods Purchase'],['suppliers','🏭','Suppliers'],
-    ['purchase','🛒','Purchase'],['returns','↩️','Return to HO'],['customers','👤','Customers'],
-    ['reservations','🔖','Reservations'],['summary','📑','Summary'],['settings','⚙️','Settings']];
-  const tile = 'surface rounded-2xl p-4 flex flex-col items-center justify-center gap-1 font-semibold text-sm';
-  openModal('More', `<div class="grid grid-cols-2 gap-2">
-    ${items.map(([k,i,l])=>`<button onclick="closeModal();openFeature('${k}')" class="${tile}" style="min-height:84px"><span class="text-2xl">${i}</span>${l}</button>`).join('')}
-    ${deferredInstall ? `<button onclick="closeModal();installApp()" class="${tile}" style="min-height:84px"><span class="text-2xl">⬇️</span>Install App</button>` : ''}
+  const items = [['reservations','bookmark','Reservations'],['purchase','cart','Purchase'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
+    ['payables','card','Payables'],['reports','trend','Reports'],['returns','undo','Return to HO'],['customers','user','Customers'],
+    ['summary','file','Summary'],['settings','sliders','Settings']];
+  const tile = (go, ic, label) => `<button onclick="closeModal();${go}" class="surface rounded-2xl p-3 flex flex-col items-start gap-3 text-left font-semibold text-sm" style="min-height:92px">
+      <span class="icon-tile" style="background:var(--accent);color:var(--brand)">${icon(ic)}</span>${label}</button>`;
+  openModal('More', `<div class="grid grid-cols-2 gap-2.5">
+    ${items.map(([k,i,l]) => tile(`openFeature('${k}')`, i, l)).join('')}
+    ${deferredInstall ? tile('installApp()', 'download', 'Install App') : ''}
   </div>`);
 }
 
@@ -205,27 +230,37 @@ function openMoreSheet(){
 function loadStats(){
   api('/api/dashboard/stats').then(s=>{
     const cards = [
-      {label:'In Stock', value:s.in_stock ?? 0, accent:'#D31D24', icon:'🏍️'},
-      {label:'Available', value:s.available ?? 0, accent:'#16a34a', icon:'✅'},
-      {label:'Reserved', value:s.reserved ?? 0, accent:'#2563eb', icon:'🔖'},
-      {label:'Sold', value:s.sold ?? 0, accent:'#64748b', icon:'🏁'},
-      {label:'Returned to HO', value:s.returned ?? 0, accent:'#9333ea', icon:'↩️', span:'col-span-2 lg:col-span-1'},
-      {label:'Owed to HO', value:money(s.owed_to_ho), accent:'#b3791f', icon:'🏦', span:'col-span-2 lg:col-span-1', go:'goHOLedger()'},
-      {label:'Owed to suppliers', value:money(s.owed_to_suppliers), accent:'#dc2626', icon:'💳', span:'col-span-2 lg:col-span-1', go:"openFeature('payables')"},
-      {label:'Sales this month', value:`${s.month_sales_count ?? 0} · ${money(s.month_sales_value)}`, accent:'#16a34a', icon:'📈', span:'col-span-2 lg:col-span-1'},
-      {label:'Goods stock value', value:money(s.goods_stock_value), accent:'#0891b2', icon:'📦'},
-      {label:'Low stock', value:`${s.low_stock_count ?? 0} item(s)`, accent:'#dc2626', icon:'⚠️', go:'goLowStock()'},
-      {label:'Counter sales (month)', value:money(s.month_counter_sales_value), accent:'#16a34a', icon:'🛍️'},
-      {label:'Goods profit (month)', value:money(s.month_goods_profit), accent:'#b3791f', icon:'💹'},
+      {label:'In stock', value:s.in_stock ?? 0, accent:'var(--brand)', ic:'bike'},
+      {label:'Available', value:s.available ?? 0, accent:'var(--success)', ic:'check'},
+      {label:'Reserved', value:s.reserved ?? 0, accent:'var(--warning)', ic:'clock'},
+      {label:'Sold', value:s.sold ?? 0, accent:'var(--muted-fg)', ic:'flag'},
+      {label:'Owed to Head Office', value:money(s.owed_to_ho), accent:'var(--brand)', ic:'bank', go:'goHOLedger()', hot:true},
+      {label:'Owed to suppliers', value:money(s.owed_to_suppliers), accent:'var(--muted-fg)', ic:'truck', go:"openFeature('payables')"},
+      {label:'Goods stock value', value:money(s.goods_stock_value), accent:'var(--muted-fg)', ic:'box'},
+      {label:'Counter sales (month)', value:money(s.month_counter_sales_value), accent:'var(--muted-fg)', ic:'bag'},
+      {label:'Goods profit (month)', value:money(s.month_goods_profit), accent:'var(--success)', ic:'trend'},
+      {label:'Low stock items', value:`${s.low_stock_count ?? 0} item(s)`, accent:'var(--warning)', ic:'alert', go:'goLowStock()'},
+      {label:'Returned to HO', value:`${s.returned ?? 0} bike(s)`, accent:'var(--muted-fg)', ic:'undo', span:'col-span-2'},
     ];
-    $('stat-cards').innerHTML = cards.map(c => `
-      <div class="surface rounded-2xl p-3 md:p-4 flex items-center gap-3 ${c.span || ''} ${c.go ? 'cursor-pointer' : ''}" ${c.go ? `onclick="${c.go}" role="button"` : ''}>
-        <div class="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-lg" style="background:${c.accent}1f;">${c.icon}</div>
-        <div class="min-w-0">
-          <p class="text-[10px] uppercase tracking-wide opacity-50 font-semibold leading-tight">${c.label}</p>
-          <p class="font-display text-base md:text-lg font-bold leading-tight break-words" style="color:${c.accent}">${esc(c.value)}</p>
-        </div>
-      </div>`).join('');
+    const tiles = cards.slice(0, 4), money_ = cards.slice(4);
+    $('stat-cards').innerHTML = `
+      <div class="card-dark rounded-3xl p-5 col-span-full">
+        <p class="flex items-center gap-1.5 text-xs font-medium opacity-70">${icon('trend','w-4 h-4')} Bike sales this month</p>
+        <p class="text-[1.9rem] leading-tight font-extrabold tracking-tight mt-1 break-words">${money(s.month_sales_value)}</p>
+        <p class="text-xs opacity-60 mt-1">${s.month_sales_count ?? 0} bike(s) sold · counter sales ${money(s.month_counter_sales_value)}</p>
+      </div>
+      <div class="col-span-full grid grid-cols-4 gap-2">
+        ${tiles.map(c => `<div class="surface rounded-2xl py-3 px-1 text-center">
+          <span class="mx-auto block w-5 h-5" style="color:${c.accent}">${icon(c.ic,'w-5 h-5')}</span>
+          <p class="text-xl font-extrabold leading-tight mt-1">${esc(c.value)}</p>
+          <p class="text-[10px] text-muted font-medium leading-tight">${c.label}</p></div>`).join('')}
+      </div>
+      ${money_.map(c => `
+      <div class="${c.hot ? 'card-accent' : 'surface'} rounded-2xl p-3.5 ${c.span || ''} ${c.go ? 'cursor-pointer active:scale-[.98] transition' : ''}" ${c.go ? `onclick="${c.go}" role="button"` : ''}>
+        <span class="block w-5 h-5" style="color:${c.accent}">${icon(c.ic,'w-5 h-5')}</span>
+        <p class="text-[11px] text-muted font-medium mt-2 leading-tight">${c.label}</p>
+        <p class="text-base font-extrabold leading-tight break-words mt-0.5">${esc(c.value)}</p>
+      </div>`).join('')}`;
   }).catch(()=>{ $('stat-cards').innerHTML = `<div class="col-span-full text-xs opacity-50">Unable to load showroom figures.</div>`; });
 }
 
@@ -234,11 +269,13 @@ function moduleDashboard(content){
   content.innerHTML = `<div id="recent-list" class="${GRID}">${skeleton()}</div>`;
   api('/api/dashboard/recent').then(data=>{
     $('recent-list').innerHTML = data.length ? data.map(o => `
-      <div class="surface rounded-2xl p-4 cursor-pointer" onclick="openFeature('docs')">
-        <div class="flex justify-between gap-2"><span class="font-mono text-xs font-bold">${esc(o.invoice_no)}</span><span class="text-[11px] opacity-60">${esc(o.date_issued)}</span></div>
-        <p class="font-semibold mt-1">${esc(o.customer_name)}</p>
-        <div class="flex justify-between gap-2 text-xs mt-1"><span class="opacity-70">${esc(o.vehicle)}</span><span class="font-mono font-bold">${money(o.grand_total ?? o.net_amount)}</span></div>
-      </div>`).join('') : emptyState('🧾','No sales yet','Sales will appear here.');
+      <button class="surface rounded-2xl p-3 flex items-center gap-3 w-full text-left" onclick="openFeature('docs')">
+        <span class="icon-tile" style="background:var(--accent);color:var(--brand)">${icon('bike')}</span>
+        <span class="min-w-0 flex-1"><span class="block font-semibold truncate">${esc(o.customer_name)}</span>
+          <span class="block text-xs text-muted truncate">${esc(o.vehicle)} · ${esc(o.date_issued)}</span></span>
+        <span class="text-right shrink-0"><span class="block text-sm font-bold">${money(o.grand_total ?? o.net_amount)}</span>
+          <span class="block text-[10px] text-muted font-mono">${esc(o.invoice_no)}</span></span>
+      </button>`).join('') : emptyState('🧾','No sales yet','Sales will appear here.');
   }).catch(fail('recent-list'));
 }
 
@@ -1092,7 +1129,7 @@ async function refreshItems(){ itemCache = await api('/api/items'); return itemC
 function itemById(id){ return itemCache.find(i => i.id == id); }
 function qtyFmt(n){ return Number(n || 0).toLocaleString('en-LK', {maximumFractionDigits:2}); }
 function segHtml(opts, cur, fn){
-  return `<div class="flex gap-2 mb-4">${opts.map(([k,l]) => `<button onclick="${fn}('${k}')" class="chip flex-1 ${cur===k?'active':''}">${l}</button>`).join('')}</div>`;
+  return `<div class="seg" role="tablist">${opts.map(([k,l]) => `<button role="tab" aria-selected="${cur===k}" onclick="${fn}('${k}')" class="${cur===k?'active':''}">${l}</button>`).join('')}</div>`;
 }
 function setDocsMode(m){ docsMode = m; openFeature('docs'); }
 function goLowStock(){ stockMode = 'goods'; goodsFilter = 'low'; openFeature('inventory'); }

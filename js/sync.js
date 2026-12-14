@@ -273,7 +273,7 @@
   }
 
   /* -------------------------------------------------------------------- UI */
-  const H3 = 'font-bold text-[#D31D24] text-xs uppercase tracking-wide mb-3';
+  const H3 = 'section-label mb-3';
   const TAGS = { auto: 'Daily', manual: 'Manual', 'before-restore': 'Before restore', 'before-download': 'Before download' };
 
   function ask(title, html, okLabel) {
