@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Prestige Bikes — Ehaliyagoda</title>
-<meta name="theme-color" content="#f7f6f5">
+<meta name="theme-color" content="#f3f4f7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PB Ehaliyagoda">
@@ -23,7 +23,7 @@
   <!-- SIDEBAR (desktop) -->
   <aside id="sidebar" class="hidden md:flex flex-col h-screen sticky top-0 p-5 shrink-0">
     <div class="mb-6 px-1">
-      <img src="./img/logo.png" alt="Prestige Bikes" class="h-9 w-auto rounded-md object-contain bg-black/80 p-1">
+      <img src="./img/logo-day.png" alt="Prestige Bikes" class="logo-day h-7 w-auto"><img src="./img/logo.png" alt="Prestige Bikes" class="logo-night h-7 w-auto">
       <p class="text-[10px] uppercase tracking-[.15em] opacity-50 font-semibold mt-2">Ehaliyagoda Branch</p>
     </div>
 
@@ -51,7 +51,7 @@
   <main class="flex-1 min-w-0 min-h-screen p-4 pb-28 md:p-8">
     <header class="flex items-center justify-between gap-2 mb-5">
       <div class="flex items-center gap-2 min-w-0 overflow-hidden md:hidden">
-        <img src="./img/logo.png" alt="Prestige Bikes" class="h-8 w-auto rounded-lg bg-black p-1 shrink-0">
+        <img src="./img/logo-day.png" alt="Prestige Bikes" class="logo-day h-6 w-auto shrink-0"><img src="./img/logo.png" alt="Prestige Bikes" class="logo-night h-6 w-auto shrink-0">
         <p class="text-[11px] font-semibold text-muted leading-tight truncate">Ehaliyagoda<br>Branch</p>
       </div>
       <div class="flex items-center gap-1.5 ml-auto shrink-0">
@@ -86,7 +86,7 @@
 </div>
 
 <!-- BOTTOM TAB BAR (mobile) -->
-<nav id="tabbar" class="md:hidden fixed inset-x-0 bottom-0 z-[60] grid grid-cols-5 surface">
+<nav id="tabbar" class="md:hidden fixed z-[60] grid grid-cols-5">
   <button onclick="navTo('dashboard')" data-nav="dashboard" class="tab-item active"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg><span>Home</span></button>
   <button onclick="navTo('inventory')" data-nav="inventory" class="tab-item"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg><span>Stock</span></button>
   <button onclick="navTo('sales')" data-nav="sales" class="tab-item tab-sell" aria-label="Sell"><span class="sell-fab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>Sell</span></button>

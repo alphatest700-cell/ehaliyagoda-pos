@@ -215,6 +215,7 @@ function applyDark(){
   darkMode = !darkMode;
   document.body.classList.toggle('dark-mode', darkMode);
   $('dark-switch').checked = darkMode;   // also set on boot, when the saved theme is restored
+  document.querySelector('meta[name="theme-color"]').content = darkMode ? '#0d0f14' : '#f3f4f7';
   try { localStorage.setItem('pb-dark', darkMode ? '1' : '0'); } catch(e){}
 }
 /* Tap passes the event so the circle reveal starts at the button; boot calls it with no event and stays instant */
@@ -2010,7 +2011,7 @@ function showLock(){
   el.id = 'lock-screen';
   el.className = 'fixed inset-0 flex flex-col items-center justify-center p-6 text-center';
   el.innerHTML = `
-    <img src="./img/logo.png" alt="Prestige Bikes" class="h-12 w-auto rounded-lg bg-black/80 p-1 mb-6">
+    <img src="./img/logo-day.png" alt="Prestige Bikes" class="logo-day h-10 w-auto mb-6"><img src="./img/logo.png" alt="Prestige Bikes" class="logo-night h-10 w-auto mb-6">
     <p class="font-display text-xl font-bold mb-1">Enter PIN</p>
     <p class="text-xs opacity-60 mb-5">Prestige Bikes — Ehaliyagoda Branch</p>
     <form onsubmit="event.preventDefault();tryUnlock(false)" class="w-full max-w-xs space-y-3">
