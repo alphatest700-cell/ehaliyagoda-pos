@@ -285,6 +285,12 @@
       const done = v => { if (typeof globalThis.closeModal === 'function') closeModal(); resolve(v); };
       document.getElementById('sync-no').onclick = () => done(false);
       document.getElementById('sync-yes').onclick = () => done(true);
+      // Backdrop tap, swipe-down and ✕ must answer too, or run() stays busy and the buttons stay greyed out
+      const bd = document.getElementById('sync-yes').closest('.modal-backdrop');
+      if (bd) {
+        bd.onclick = e => { if (e.target === bd) done(false); };
+        const x = bd.querySelector('[aria-label="Close"]'); if (x) x.onclick = () => done(false);
+      }
     });
   }
 
