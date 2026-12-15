@@ -405,6 +405,11 @@
       catch (e) { $('[data-part="snaps"]').innerHTML = `<p class="text-xs opacity-60">${esc(e.message)}</p>`; }
     };
     const dataChanged = () => { if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(new Event('ehl:data-replaced')); };
+    // UI only: lets the header show a "Syncing" spinner while an upload/download runs
+    const syncing = fn => async () => {
+      const ev = b => { if (typeof globalThis.dispatchEvent === 'function') globalThis.dispatchEvent(new CustomEvent('ehl:sync-busy', { detail: b })); };
+      ev(true); let ok = false; try { await fn(); ok = true; } finally { ev(ok ? 'done' : false); }
+    };
     let busy = false;
     const run = async fn => {
       if (busy) return;
@@ -438,14 +443,14 @@
         if (!await ask('Remove token?', '<p>Sync stops on this phone until you paste a token again.</p>', 'Remove')) return;
         clearToken(); toast('Token removed from this phone'); renderCard(el);
       }),
-      upload: () => run(async () => { const r = await upload(); toast(`Uploaded to GitHub (rev ${r.rev})`); }),
+      upload: () => run(syncing(async () => { const r = await upload(); toast(`Uploaded to GitHub (rev ${r.rev})`); })),
       download: () => run(async () => {
         const st = status();
         const warn = st.unsynced
           ? `<p class="font-semibold text-red-600">This phone has ${st.rev - st.synced_rev} change(s) that were never uploaded. They will be replaced.</p>`
           : '';
         if (!await ask('Download from GitHub?', `${warn}<p>All data on this phone is replaced with the copy on GitHub.</p><p class="text-xs opacity-70">The current data is saved as a snapshot first.</p>`, 'Download')) return;
-        const r = await download({ force: true }); toast(`Downloaded from GitHub (rev ${r.rev})`); dataChanged();
+        await syncing(async () => { const r = await download({ force: true }); toast(`Downloaded from GitHub (rev ${r.rev})`); dataChanged(); })();
       }),
     };
     el.onclick = e => {

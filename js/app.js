@@ -11,7 +11,7 @@ let currentModule = 'dashboard';
 
 const HO_VENDOR = 'Prestige Bikes Head Office';
 const PAY_METHODS = ['Cash', 'Bank Transfer', 'Card', 'Leasing DO'];
-const GRID = 'grid gap-3 md:grid-cols-2 xl:grid-cols-3';
+const GRID = 'grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger';
 const H3 = 'section-label mb-3';
 
 /* Line icons (Lucide-style, ISC) used by the dashboard, tab bar and More menu */
@@ -35,6 +35,9 @@ const ICONS = {
   sliders:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
   chevron:'<path d="m9 18 6-6-6-6"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  share:'<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/>',
+  refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
 };
 function icon(name, cls='ic'){ return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||''}</svg>`; }
 
@@ -43,8 +46,25 @@ function money(n){ return 'LKR ' + Number(n || 0).toLocaleString('en-LK', {maxim
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function $(id){ return document.getElementById(id); }
 function num(id){ return Math.max(parseFloat($(id)?.value) || 0, 0); }
+function reducedMotion(){ return matchMedia('(prefers-reduced-motion: reduce)').matches; }
+function buzz(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
+/* Animates the first number in el's text from 0, keeping the surrounding text (e.g. "LKR 1,250,000", "3 item(s)") */
+function countUp(el, ms=700){
+  const t = el.textContent, m = t.match(/\d[\d,]*/);
+  if(!m || reducedMotion()) return;
+  const to = Number(m[0].replace(/,/g, '')); if(!(to > 0)) return;
+  const start = performance.now();
+  const step = now => {
+    const k = Math.min((now - start) / ms, 1), v = Math.round(to * (1 - Math.pow(1 - k, 3)));
+    el.textContent = t.replace(m[0], v.toLocaleString('en-LK'));
+    if(k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const TICK = '<svg class="success-tick" viewBox="0 0 52 52" aria-hidden="true"><circle class="tick-circle" cx="26" cy="26" r="24"/><path class="tick-path" d="M15 27l7 7 15-15"/></svg>';
 
 function showToast(message, type='success'){
+  buzz(type === 'error' ? [30, 60, 30] : type === 'success' ? 12 : 20);
   const stack = $('toast-stack');
   const el = document.createElement('div');
   el.className = `toast surface ${type}`;
@@ -122,15 +142,15 @@ function docSheet(d, href){
       </div>
     </div>`;
 }
-function closeSheet(){ $('sheet-root').innerHTML = ''; sheetDoc = null; }
+function closeSheet(){ fadeOut('sheet-root'); sheetDoc = null; }
 function shareSheetDoc(){
   if(!sheetDoc) return;
   navigator.share({files:[pdfFile(sheetDoc.blob, sheetDoc.filename)]})
     .catch(e => { if(e.name !== 'AbortError') showToast(e.message, 'error'); });
 }
 
-function emptyState(icon, title, sub){
-  return `<div class="empty-state col-span-full"><div class="text-3xl mb-2">${icon}</div><p class="font-bold text-sm">${esc(title)}</p><p class="text-xs opacity-70 mt-1">${esc(sub)}</p></div>`;
+function emptyState(ic, title, sub){
+  return `<div class="empty-state col-span-full"><span class="empty-ic">${icon(ic,'w-7 h-7')}</span><p class="font-bold text-sm">${esc(title)}</p><p class="text-xs opacity-70 mt-1">${esc(sub)}</p></div>`;
 }
 function skeleton(n=3){ return Array.from({length:n}).map(()=>`<div class="skeleton h-24 w-full"></div>`).join(''); }
 function statusPill(s){
@@ -157,15 +177,54 @@ function openModal(title, bodyHtml, footerHtml){
       </div>
     </div>`;
 }
-function closeModal(){ $('modal-root').innerHTML = ''; }
+/* Removes only the element that is closing, so a modal opened right after (closeModal(); openModal(...)) survives */
+function fadeOut(root){
+  const el = $(root).firstElementChild; if(!el) return;
+  el.classList.add('closing');
+  setTimeout(() => el.remove(), reducedMotion() ? 0 : 200);
+}
+function closeModal(){ fadeOut('modal-root'); }
+
+/* Swipe down on a popup card to close it; the backdrop click handler does the actual close */
+let swipe = null;
+document.addEventListener('touchstart', e => {
+  const card = e.target.closest('.modal-card');
+  if(!card || card.parentElement.classList.contains('closing') || card.scrollTop > 0 || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  swipe = {card, y0: e.touches[0].clientY, dy: 0, t0: Date.now()};
+}, {passive:true});
+document.addEventListener('touchmove', e => {
+  if(!swipe) return;
+  swipe.dy = Math.max(0, e.touches[0].clientY - swipe.y0);
+  if(swipe.dy > 0 && swipe.card.scrollTop <= 0){
+    swipe.card.classList.add('dragging');
+    swipe.card.style.transform = `translateY(${swipe.dy}px)`;
+  }
+}, {passive:true});
+function endSwipe(){
+  if(!swipe) return;
+  const {card, dy, t0} = swipe; swipe = null;
+  if(dy > 110 || (dy > 40 && dy / (Date.now() - t0) > 0.6)) return card.parentElement.click();
+  card.style.transition = 'transform .2s ease'; card.style.transform = '';
+  setTimeout(() => { card.style.transition = ''; }, 200);
+}
+document.addEventListener('touchend', endSwipe, {passive:true});
+document.addEventListener('touchcancel', endSwipe, {passive:true});
 
 /* ----------------------------------------------------------- theme + PWA */
-function toggleDark(){
+function applyDark(){
   darkMode = !darkMode;
   document.body.classList.toggle('dark-mode', darkMode);
   $('dark-icon').innerText = darkMode ? '☀️' : '🌙';
   $('dark-label').innerText = darkMode ? 'Day Mode' : 'Night Mode';
   try { localStorage.setItem('pb-dark', darkMode ? '1' : '0'); } catch(e){}
+}
+/* Tap passes the event so the circle reveal starts at the button; boot calls it with no event and stays instant */
+function toggleDark(e){
+  if(!document.startViewTransition || reducedMotion() || !e) return applyDark();
+  const r = e.currentTarget.getBoundingClientRect(), html = document.documentElement;
+  html.style.setProperty('--vt-x', `${r.left + r.width / 2}px`); html.style.setProperty('--vt-y', `${r.top + r.height / 2}px`);
+  html.classList.add('vt-theme');
+  document.startViewTransition(applyDark).finished.finally(() => html.classList.remove('vt-theme'));
 }
 function installApp(){
   if(!deferredInstall) return showToast('App is already installed or not installable here.', 'error');
@@ -214,6 +273,14 @@ function openFeature(type){
   fn($('module-content'));
   window.scrollTo(0, 0);
 }
+/* Nav taps only: openFeature itself stays synchronous because callers read the new DOM right after it */
+function navTo(type){
+  if(type === 'sales') buzz(10);
+  if(reducedMotion()) return openFeature(type);
+  if(document.startViewTransition) return document.startViewTransition(() => openFeature(type));
+  openFeature(type);
+  const m = document.querySelector('main'); m.classList.remove('page-in'); void m.offsetWidth; m.classList.add('page-in');
+}
 function openMoreSheet(){
   const items = [['reservations','bookmark','Reservations'],['purchase','cart','Purchase'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
     ['payables','card','Payables'],['reports','trend','Reports'],['returns','undo','Return to HO'],['customers','user','Customers'],
@@ -221,7 +288,7 @@ function openMoreSheet(){
   const tile = (go, ic, label) => `<button onclick="closeModal();${go}" class="surface rounded-2xl p-3 flex flex-col items-start gap-3 text-left font-semibold text-sm" style="min-height:92px">
       <span class="icon-tile" style="background:var(--accent);color:var(--brand)">${icon(ic)}</span>${label}</button>`;
   openModal('More', `<div class="grid grid-cols-2 gap-2.5">
-    ${items.map(([k,i,l]) => tile(`openFeature('${k}')`, i, l)).join('')}
+    ${items.map(([k,i,l]) => tile(`navTo('${k}')`, i, l)).join('')}
     ${deferredInstall ? tile('installApp()', 'download', 'Install App') : ''}
   </div>`);
 }
@@ -246,21 +313,22 @@ function loadStats(){
     $('stat-cards').innerHTML = `
       <div class="card-dark rounded-3xl p-5 col-span-full">
         <p class="flex items-center gap-1.5 text-xs font-medium opacity-70">${icon('trend','w-4 h-4')} Bike sales this month</p>
-        <p class="text-[1.9rem] leading-tight font-extrabold tracking-tight mt-1 break-words">${money(s.month_sales_value)}</p>
+        <p class="count text-[1.9rem] leading-tight font-extrabold tracking-tight mt-1 break-words">${money(s.month_sales_value)}</p>
         <p class="text-xs opacity-60 mt-1">${s.month_sales_count ?? 0} bike(s) sold · counter sales ${money(s.month_counter_sales_value)}</p>
       </div>
       <div class="col-span-full grid grid-cols-4 gap-2">
         ${tiles.map(c => `<div class="surface rounded-2xl py-3 px-1 text-center">
           <span class="mx-auto block w-5 h-5" style="color:${c.accent}">${icon(c.ic,'w-5 h-5')}</span>
-          <p class="text-xl font-extrabold leading-tight mt-1">${esc(c.value)}</p>
+          <p class="count text-xl font-extrabold leading-tight mt-1">${esc(c.value)}</p>
           <p class="text-[10px] text-muted font-medium leading-tight">${c.label}</p></div>`).join('')}
       </div>
       ${money_.map(c => `
       <div class="${c.hot ? 'card-accent' : 'surface'} rounded-2xl p-3.5 ${c.span || ''} ${c.go ? 'cursor-pointer active:scale-[.98] transition' : ''}" ${c.go ? `onclick="${c.go}" role="button"` : ''}>
         <span class="block w-5 h-5" style="color:${c.accent}">${icon(c.ic,'w-5 h-5')}</span>
         <p class="text-[11px] text-muted font-medium mt-2 leading-tight">${c.label}</p>
-        <p class="text-base font-extrabold leading-tight break-words mt-0.5">${esc(c.value)}</p>
+        <p class="count text-base font-extrabold leading-tight break-words mt-0.5">${esc(c.value)}</p>
       </div>`).join('')}`;
+    $('stat-cards').querySelectorAll('.count').forEach(el => countUp(el));
   }).catch(()=>{ $('stat-cards').innerHTML = `<div class="col-span-full text-xs opacity-50">Unable to load showroom figures.</div>`; });
 }
 
@@ -275,7 +343,7 @@ function moduleDashboard(content){
           <span class="block text-xs text-muted truncate">${esc(o.vehicle)} · ${esc(o.date_issued)}</span></span>
         <span class="text-right shrink-0"><span class="block text-sm font-bold">${money(o.grand_total ?? o.net_amount)}</span>
           <span class="block text-[10px] text-muted font-mono">${esc(o.invoice_no)}</span></span>
-      </button>`).join('') : emptyState('🧾','No sales yet','Sales will appear here.');
+      </button>`).join('') : emptyState('file','No sales yet','Sales will appear here.');
   }).catch(fail('recent-list'));
 }
 
@@ -302,7 +370,7 @@ function renderInventory(){
     `<button onclick="setInvFilter('${s}')" class="chip ${invFilter===s?'active':''}">${s||'All'} · ${count(s)}</button>`).join('');
   const rows = inventoryCache.filter(i => (!invFilter || i.status === invFilter) &&
     (!q || `${i.brand} ${i.model} ${i.chassis_no} ${i.engine_no}`.toLowerCase().includes(q)));
-  if(!rows.length){ list.innerHTML = emptyState('🏍️','No matching bikes','Receive bikes from HO in Purchase.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('bike','No matching bikes','Receive bikes from HO in Purchase.'); return; }
   list.innerHTML = rows.map(i => {
     const changes = (i.cost_changes || []).length;
     return `
@@ -485,7 +553,7 @@ async function processSale(){
   }catch(e){ showToast(e.message, 'error'); btn.disabled = false; }
 }
 function saleDoneModal(oid, invoiceNo, back){
-  openModal('✅ Invoice issued', `<p class="text-sm">Invoice <b class="font-mono">${esc(invoiceNo)}</b> issued. Print the documents or share them with the customer.</p>`,
+  openModal('Invoice issued', `${TICK}<p class="text-sm text-center">Invoice <b class="font-mono">${esc(invoiceNo)}</b> issued. Print the documents or share them with the customer.</p>`,
     `<button onclick="openDoc('/api/documents/invoice/${oid}')" class="btn-primary px-4 rounded-xl text-sm">🧾 Invoice</button>
      <button onclick="openDoc('/api/documents/agreement/${oid}')" class="btn-primary px-4 rounded-xl text-sm">📜 Agreement</button>
      <button onclick="shareOrderForm(${oid})" class="btn-ghost px-4 text-sm">📤 Share</button>
@@ -550,7 +618,7 @@ function renderReservationsList(boxId){
   api('/api/reservations').then(data=>{
     reservationCache = data;
     const box = $(boxId); if(!box) return;
-    box.innerHTML = data.length ? data.map(resCard).join('') : emptyState('🔖','No reservations yet','A cash advance is optional.');
+    box.innerHTML = data.length ? data.map(resCard).join('') : emptyState('bookmark','No reservations yet','A cash advance is optional.');
   }).catch(fail(boxId));
 }
 function paymentForm(id){
@@ -609,8 +677,8 @@ function renderDocs(){
   const q = ($('doc-search')?.value || '').toLowerCase().trim();
   const rows = docOrders.filter(o => !q ||
     `${o.invoice_no} ${o.agreement_no} ${o.customer_name} ${o.customer_phone} ${o.vehicle} ${o.chassis_no} ${o.engine_no}`.toLowerCase().includes(q));
-  if(!docOrders.length){ list.innerHTML = emptyState('🧾','No sales yet','Record a sale to print its documents.'); return; }
-  if(!rows.length){ list.innerHTML = emptyState('🔍','No match',`Nothing matches “${q}”.`); return; }
+  if(!docOrders.length){ list.innerHTML = emptyState('file','No sales yet','Record a sale to print its documents.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('search','No match',`Nothing matches “${q}”.`); return; }
   list.innerHTML = rows.map(o => `
     <div class="surface rounded-2xl p-4">
       <div class="flex justify-between items-start gap-2">
@@ -745,7 +813,7 @@ async function shareLog(url){
         <div class="flex justify-between gap-2"><span class="font-mono">${esc(l.to_number) || '—'}</span>${statusPill(l.status)}</div>
         <div class="opacity-70">${esc(l.documents)} · ${esc(l.date)}</div>
         ${l.error ? `<div class="text-[#dc2626]">${esc(l.error)}</div>` : ''}
-      </div>`).join('') : emptyState('📤','Nothing shared yet','Shares for this sale will be listed here.'),
+      </div>`).join('') : emptyState('share','Nothing shared yet','Shares for this sale will be listed here.'),
       `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Close</button>`);
   }catch(e){ showToast(e.message, 'error'); }
 }
@@ -900,7 +968,7 @@ function renderReturnBikes(){
         <span class="font-mono text-[11px] opacity-60 block truncate">${esc(i.chassis_no)} · ${esc(i.engine_no)}</span>
       </span>
       <span class="font-mono text-xs">${money(i.cost_price)}</span>
-    </label>`).join('') : emptyState('🏍️','No available bikes','Only unsold, unreserved bikes can go back to HO.');
+    </label>`).join('') : emptyState('bike','No available bikes','Only unsold, unreserved bikes can go back to HO.');
   updateReturnTotal();
 }
 function toggleReturn(id, on){ on ? returnSel.add(id) : returnSel.delete(id); updateReturnTotal(); }
@@ -932,7 +1000,7 @@ function renderReturnNotes(){
         </summary>
         <div class="mt-3 text-xs space-y-1">${(n.bikes||[]).map(b => `<div class="flex justify-between gap-2"><span>${esc(b.brand)} ${esc(b.model)} · <span class="font-mono">${esc(b.chassis_no)}</span></span><span class="font-mono">${money(b.cost_price)}</span></div>`).join('')}</div>
         <button onclick="openDoc('/api/documents/return-note/${n.id}')" class="btn-ghost w-full mt-3 text-xs">🧾 Return Note PDF</button>
-      </details>`).join('') : emptyState('↩️','No return notes yet','Bikes sent back to HO will be listed here.');
+      </details>`).join('') : emptyState('undo','No return notes yet','Bikes sent back to HO will be listed here.');
   }).catch(fail('rt-list'));
 }
 
@@ -950,7 +1018,7 @@ function renderCustomers(){
   const list = $('cust-list'); if(!list) return;
   const q = ($('cust-search')?.value || '').toLowerCase().trim();
   const rows = customerCache.filter(c => !q || `${c.name} ${c.phone} ${c.nic}`.toLowerCase().includes(q));
-  if(!rows.length){ list.innerHTML = emptyState('👤', customerCache.length ? 'No match' : 'No customers yet', 'Add a customer to sell or reserve.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('user', customerCache.length ? 'No match' : 'No customers yet', 'Add a customer to sell or reserve.'); return; }
   list.innerHTML = rows.map(c => `
     <div class="surface rounded-2xl p-4">
       <p class="font-semibold">${esc(c.name)}</p>
@@ -1032,7 +1100,7 @@ function renderSummaryPurchases(){
         </summary>
         <div class="po-items mt-3 text-xs">Loading…</div>
         <button onclick="poForm(${p.id})" class="btn-ghost w-full mt-3 text-xs">Edit PO</button>
-      </details>`).join('') : emptyState('📑','No purchases yet','Receive bikes in Purchase.');
+      </details>`).join('') : emptyState('file','No purchases yet','Receive bikes in Purchase.');
   }).catch(fail('summary-body'));
 }
 function loadPO(el, id){
@@ -1084,7 +1152,7 @@ function renderSummarySales(){
           <button onclick="soForm(${o.id})" class="btn-ghost text-xs">Edit</button>
           <button onclick="openDoc('/api/documents/invoice/${o.id}')" class="btn-ghost text-xs">🧾 Invoice</button>
         </div>
-      </div>`).join('') : emptyState('💰','No sales yet','Record a sale in Sell.');
+      </div>`).join('') : emptyState('bag','No sales yet','Record a sale in Sell.');
   }).catch(fail('summary-body'));
 }
 async function soForm(id){
@@ -1155,7 +1223,7 @@ function renderGoods(){
   $('goods-chips').innerHTML = ['', ...CATEGORIES, 'low'].map(f =>
     `<button onclick="setGoodsFilter('${f}')" class="chip ${goodsFilter===f?'active':''}">${f === 'low' ? '⚠️ Low stock' : (f || 'All')} · ${itemCache.filter(i => goodsMatch(i, f)).length}</button>`).join('');
   const rows = itemCache.filter(i => goodsMatch(i, goodsFilter) && (!q || `${i.code} ${i.name} ${i.brand}`.toLowerCase().includes(q)));
-  if(!rows.length){ list.innerHTML = emptyState('🪖', itemCache.length ? 'No matching items' : 'No goods yet', 'Tap ➕ New to add a helmet, oil or part.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('box', itemCache.length ? 'No matching items' : 'No goods yet', 'Tap ➕ New to add a helmet, oil or part.'); return; }
   list.innerHTML = rows.map(i => `
     <div class="surface rounded-2xl p-4 ${i.active ? '' : 'opacity-60'}">
       <div class="flex justify-between items-start gap-2">
@@ -1243,7 +1311,7 @@ async function movesModal(id){
       <div class="py-2 border-b border-black/5 text-xs">
         <div class="flex justify-between gap-2"><span><span class="status-pill ${m.qty < 0 ? 'pill-failed' : 'pill-passed'}">${esc(m.kind)}</span> <b class="font-mono">${m.qty > 0 ? '+' : ''}${qtyFmt(m.qty)}</b></span><span class="opacity-50">${esc(m.date || m.date_created)}</span></div>
         <div class="opacity-70">${[m.ref, m.reason, m.username].filter(Boolean).map(esc).join(' · ')}${m.unit_cost ? ` · @ ${money(m.unit_cost)}` : ''}</div>
-      </div>`).join('') : emptyState('📦', 'No movements yet', 'GRNs, sales and adjustments show here.'),
+      </div>`).join('') : emptyState('box', 'No movements yet', 'GRNs, sales and adjustments show here.'),
       `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Close</button>`);
   }catch(e){ showToast(e.message, 'error'); }
 }
@@ -1370,7 +1438,7 @@ async function completeCounterSale(){
     showToast(data.message || 'Sale completed.');
     carts.cs = []; receiptCache = [];
     const url = `/api/documents/receipt/${data.id}?copy=print`;
-    openModal('✅ Sale complete', `<p class="text-sm">Receipt <b class="font-mono">${esc(data.receipt_no)}</b> issued. Print it or share it with the customer.</p>`,
+    openModal('Sale complete', `${TICK}<p class="text-sm text-center">Receipt <b class="font-mono">${esc(data.receipt_no)}</b> issued. Print it or share it with the customer.</p>`,
       `<button onclick="openDoc('${url}')" class="btn-primary px-4 rounded-xl text-sm">🧾 Receipt</button>
        <button onclick="shareReceiptForm(${data.id})" class="btn-ghost px-4 text-sm">📤 Share</button>
        <button onclick="closeModal();openFeature('sales')" class="btn-ghost px-4 text-sm">New sale</button>`);
@@ -1382,9 +1450,9 @@ function renderReceipts(){
   const list = $('doc-list'); if(!list) return;
   const q = ($('doc-search')?.value || '').toLowerCase().trim();
   const lineText = r => (r.lines || []).map(l => `${qtyFmt(l.qty)}× ${l.name}`).join(', ');
-  if(!receiptCache.length){ list.innerHTML = emptyState('🛍️', 'No counter sales yet', 'Sell goods in Sell → Counter.'); return; }
+  if(!receiptCache.length){ list.innerHTML = emptyState('bag', 'No counter sales yet', 'Sell goods in Sell → Counter.'); return; }
   const rows = receiptCache.filter(r => !q || `${r.receipt_no} ${r.customer_name} ${r.customer_phone} ${lineText(r)}`.toLowerCase().includes(q));
-  if(!rows.length){ list.innerHTML = emptyState('🔍', 'No match', `Nothing matches “${q}”.`); return; }
+  if(!rows.length){ list.innerHTML = emptyState('search', 'No match', `Nothing matches “${q}”.`); return; }
   list.innerHTML = rows.map(r => `
     <div class="surface rounded-2xl p-4">
       <div class="flex justify-between items-start gap-2">
@@ -1488,7 +1556,7 @@ async function saveAccessories(oid){
   try{
     const data = await send(`/api/orders/${oid}/goods`, {goods:cartLines('ag')});
     showToast(data.message || 'Accessories added.'); carts.ag = [];
-    openModal('✅ Accessories added', `<p class="text-sm">The accessories now print on the invoice.</p>`,
+    openModal('Accessories added', `${TICK}<p class="text-sm text-center">The accessories now print on the invoice.</p>`,
       `<button onclick="openDoc('/api/documents/invoice/${oid}')" class="btn-primary px-4 rounded-xl text-sm">🧾 Invoice</button>
        <button onclick="closeModal()" class="btn-ghost px-4 text-sm">Done</button>`);
     docOrders = await api('/api/orders'); renderDocs();
@@ -1603,7 +1671,7 @@ function renderGRNList(){
         </summary>
         <div class="mt-3 text-xs space-y-1">${(p.lines || []).map(l => `<div class="flex justify-between gap-2"><span>${esc(l.name)} · ${qtyFmt(l.qty)} @ ${money(l.unit_cost)}</span><span class="font-mono">${money(l.line_total)}</span></div>`).join('')}</div>
         <button onclick="openDoc('/api/documents/grn/${p.id}')" class="btn-ghost w-full mt-3 text-xs">🧾 GRN PDF</button>
-      </details>`).join('') : emptyState('📦', 'No GRNs yet', 'Goods received from suppliers are listed here.');
+      </details>`).join('') : emptyState('box', 'No GRNs yet', 'Goods received from suppliers are listed here.');
   }).catch(fail('grn-list'));
 }
 
@@ -1621,7 +1689,7 @@ function renderSuppliers(){
   const list = $('sup-list'); if(!list) return;
   const q = ($('sup-search')?.value || '').toLowerCase().trim();
   const rows = vendorCache.filter(v => !q || `${v.name} ${v.contact_person} ${v.phone}`.toLowerCase().includes(q));
-  if(!rows.length){ list.innerHTML = emptyState('🏭', vendorCache.length ? 'No match' : 'No suppliers yet', 'Add the shops and distributors you buy goods from.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('truck', vendorCache.length ? 'No match' : 'No suppliers yet', 'Add the shops and distributors you buy goods from.'); return; }
   list.innerHTML = rows.map(v => `
     <div class="surface rounded-2xl p-4">
       <p class="font-semibold">${esc(v.name)}</p>
@@ -1697,7 +1765,7 @@ function rangeQs(r){ return `from=${r[0]}&to=${r[1]}`; }
 function profitHtml(n){ return `<b class="font-mono ${Number(n) < 0 ? 'below-cost' : 'text-green-600'}">${money(n)}</b>`; }
 /* after an await the tap no longer counts as a gesture, so offer a button that opens the PDF */
 function openDocAfter(url, title, msg, label){
-  openModal(title, `<p class="text-sm">${msg}</p>`,
+  openModal(title, `${TICK}<p class="text-sm text-center">${msg}</p>`,
     `<button onclick="openDoc('${url}');closeModal()" class="btn-primary px-4 rounded-xl text-sm">${label}</button>`);
 }
 
@@ -1718,7 +1786,7 @@ function modulePayables(content){
           ${row('Paid', `<span class="font-mono">${money(v.total_credit)}</span>`)}
           ${row('<b>Balance</b>', `<b class="font-mono ${v.balance > 0 ? 'below-cost' : ''}">${money(v.balance)}</b>`)}
         </div>
-      </div>`).join('') : emptyState('💳', 'Nothing owed', 'Sold bikes and Credit GRNs show up here.');
+      </div>`).join('') : emptyState('card', 'Nothing owed', 'Sold bikes and Credit GRNs show up here.');
   }).catch(fail('pay-list'));
 }
 async function goHOLedger(){
@@ -1840,14 +1908,14 @@ function moduleReports(content){
         <div class="text-xs space-y-1 mt-2">
           ${row('Revenue', `<span class="font-mono">${money(x.revenue)}</span>`)}${row('Cost', `<span class="font-mono">${money(x.cost)}</span>`)}${row('Profit', profitHtml(x.profit))}
         </div>
-      </div>`).join('') || emptyState('🏍️', 'No bike sales', 'No invoices in this period.');
+      </div>`).join('') || emptyState('bike', 'No bike sales', 'No invoices in this period.');
     const cats = (g.by_category || []).map(x => `
       <div class="surface rounded-2xl p-4">
         <div class="flex justify-between gap-2"><span class="font-semibold">${esc(x.category)}</span><span class="text-xs opacity-60">qty ${qtyFmt(x.qty)}</span></div>
         <div class="text-xs space-y-1 mt-2">
           ${row('Revenue', `<span class="font-mono">${money(x.revenue)}</span>`)}${row('Cost', `<span class="font-mono">${money(x.cost)}</span>`)}${row('Profit', profitHtml(x.profit))}
         </div>
-      </div>`).join('') || emptyState('🪖', 'No goods sold', 'No goods sales in this period.');
+      </div>`).join('') || emptyState('box', 'No goods sold', 'No goods sales in this period.');
     box.innerHTML = `
       <div class="grid gap-3 md:grid-cols-3 mb-6">
         ${card('Bike profit', b.revenue, b.cost, b.profit, ` · ${b.count || 0} bike(s)`)}
@@ -1960,7 +2028,7 @@ function showLock(){
 async function tryUnlock(auto){
   const el = $('lock-pin'); if(!el) return;
   if(await sha256(el.value) === pinHash()){ $('lock-screen').remove(); return; }
-  if(!auto || el.value.length >= 6){ $('lock-err').innerText = 'Wrong PIN.'; el.value = ''; }
+  if(!auto || el.value.length >= 6){ buzz([30, 60, 30]); $('lock-err').innerText = 'Wrong PIN.'; el.value = ''; }
 }
 function forgotPin(){
   $('lock-help').innerText = 'The PIN cannot be recovered. Clear this site\'s data in the browser settings (this erases the data on this phone), ' +
@@ -1969,15 +2037,70 @@ function forgotPin(){
 
 /* ------------------------------------------------- header badges + resume */
 let badgeKey = '';
+let syncBusy = 0, syncedFlash = 0;
 function updateBadges(){
   const box = $('net-badges'); if(!box) return;
   const m = (window.Store && Store.state && Store.state.meta) || {};
-  const off = !navigator.onLine, uns = (m.rev || 0) > (m.synced_rev || 0), key = `${off}${uns}`;
+  const off = !navigator.onLine, uns = (m.rev || 0) > (m.synced_rev || 0), key = `${off}${uns}${syncBusy}${syncedFlash}`;
   if(key === badgeKey) return;
   badgeKey = key;
   box.innerHTML = (off ? '<span class="status-pill pill-sold">Offline</span>' : '') +
-    (uns ? `<button onclick="openFeature('settings')" class="status-pill pill-pending" title="Changes not uploaded to GitHub yet">● Unsynced</button>` : '');
+    (syncBusy ? `<span class="status-pill pill-reserved badge-in">${icon('refresh','spin')}Syncing</span>`
+    : syncedFlash ? `<span class="status-pill pill-passed badge-in">✓ Synced</span>`
+    : uns ? `<button onclick="openFeature('settings')" class="status-pill pill-pending badge-in" title="Changes not uploaded to GitHub yet"><span class="pulse-dot">●</span> Unsynced</button>` : '');
 }
+function setSyncBusy(on, ok){
+  syncBusy = Math.max(0, syncBusy + (on ? 1 : -1));
+  const m = (window.Store && Store.state && Store.state.meta) || {};
+  if(!syncBusy && ok && (m.rev || 0) <= (m.synced_rev || 0)){ syncedFlash = 1; setTimeout(() => { syncedFlash = 0; updateBadges(); }, 2500); }
+  updateBadges();
+}
+window.addEventListener('ehl:sync-busy', e => setSyncBusy(e.detail === true, e.detail === 'done'));   // sync.js sends true, then 'done' or false
+
+/* Pull down on the Home page to run a GitHub sync */
+async function pullSync(){
+  const st = window.Sync && Sync.status ? Sync.status() : null;
+  if(!st || !st.configured) return showToast('Set up GitHub sync in Settings → Backups & Sync first.', 'warning');
+  if(!navigator.onLine) return showToast('Offline. Connect to the internet to sync.', 'warning');
+  setSyncBusy(true);
+  let ok = false;
+  try{
+    if(st.unsynced){ const r = await Sync.upload(); showToast(`Uploaded to GitHub (rev ${r.rev})`); ok = true; }
+    else { const r = await Sync.checkRemote(); ok = !r.remote_newer; ok ? showToast('Up to date with GitHub.') : showToast('GitHub has newer data. Download it in Settings → Backups & Sync.', 'warning'); }
+  }catch(e){ showToast(e.message, 'error'); }
+  finally{ setSyncBusy(false, ok); if(currentModule === 'dashboard') loadStats(); }
+}
+let ptr = null, pull = null;
+document.addEventListener('touchstart', e => {
+  if(currentModule !== 'dashboard' || window.scrollY > 0 || syncBusy || $('lock-screen')) return;
+  if($('modal-root').firstElementChild || $('sheet-root').firstElementChild) return;
+  if(!ptr){
+    ptr = document.createElement('div'); ptr.id = 'ptr'; ptr.setAttribute('aria-hidden','true'); ptr.innerHTML = icon('refresh');
+    document.body.appendChild(ptr);
+  }
+  pull = {y0: e.touches[0].clientY, d: 0};
+}, {passive:true});
+document.addEventListener('touchmove', e => {
+  if(!pull) return;
+  pull.d = Math.min(Math.max(0, e.touches[0].clientY - pull.y0) * 0.5, 90);
+  if(pull.d > 0){
+    ptr.classList.remove('ptr-back');
+    ptr.style.transform = `translateY(${pull.d - 56}px) rotate(${pull.d * 4}deg)`;
+    ptr.style.opacity = Math.min(pull.d / 60, 1);
+  }
+}, {passive:true});
+function endPull(){
+  if(!pull) return;
+  const d = pull.d; pull = null;
+  ptr.classList.add('ptr-back');
+  if(d >= 60){
+    buzz(15); ptr.classList.add('ptr-busy');
+    ptr.style.transform = 'translateY(24px)'; ptr.style.opacity = 1;
+    pullSync().finally(() => { ptr.classList.remove('ptr-busy'); ptr.style.transform = ''; ptr.style.opacity = ''; });
+  } else { ptr.style.transform = ''; ptr.style.opacity = ''; }
+}
+document.addEventListener('touchend', endPull, {passive:true});
+document.addEventListener('touchcancel', endPull, {passive:true});
 function runAutoDaily(){
   try{ if(window.Sync && Sync.autoDaily) Promise.resolve(Sync.autoDaily()).catch(() => {}).then(updateBadges); }catch(e){}
 }
