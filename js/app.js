@@ -1860,7 +1860,7 @@ function moduleReports(content){
 }
 
 /* --------------------------------------------------------------- Settings */
-const SETTING_FIELDS = [['branch_name','Branch name'],['legal_name','Authorised by (legal name)'],['reg_no','Business reg. no.'],
+const SETTING_FIELDS = [['branch_name','Branch name'],['legal_name','Authorised by (legal name)'],
   ['branch_address','Branch address'],['branch_phone','Branch phone'],['ho_address','Head Office address']];
 
 function moduleSettings(content){

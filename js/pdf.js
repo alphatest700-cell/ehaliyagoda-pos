@@ -22,7 +22,7 @@
   const WARRANTY_KM = '20,000';
   const LINE = '____________________________';
   const LHF = 11 / 8.5;                  // table cell leading / font size (reportlab _CELL)
-  const LOGO = './img/logo_invoice.jpg', PDI_TEMPLATE = './templates/PDI.pdf';
+  const LOGO = './img/logo_invoice.jpg', AV_LOGO = './img/autovillage.png', PDI_TEMPLATE = './templates/PDI.pdf';
 
   // ---------------------------------------------------------------- assets
   let loader = async (path) => {
@@ -37,6 +37,9 @@
   }
   async function logo() {
     try { return await asset(LOGO); } catch (e) { return null; }   // falls back to the text logo
+  }
+  async function avLogo() {
+    try { return await asset(AV_LOGO); } catch (e) { return null; }   // falls back to text
   }
 
   // ---------------------------------------------------------------- values
@@ -78,10 +81,7 @@
 
   const branch = (st) => v(st.branch_name) || 'Prestige Bikes — Ehaliyagoda Branch';
   const legal = (st) => v(st.legal_name) || 'Auto Village';
-  function legalLine(st) {
-    const reg = v(st.reg_no);
-    return `Authorised by ${legal(st)}` + (reg ? ` · Reg. No. ${reg}` : '');
-  }
+  const legalLine = (st) => `Authorised by ${legal(st)}`;
   function contact(st) {
     const phone = v(st.branch_phone);
     return join([st.branch_address, phone ? `Tel: ${phone}` : ''], ' · ');
@@ -168,19 +168,53 @@
       .map((ln) => ln.pcs.map((p) => p.t).join(''));
   }
 
-  function header(doc, st, title, right, img) {
-    fill(doc, HEADER);
-    rect(doc, 0, PAGE_H - HEADER_H, PAGE_W, HEADER_H);
-    let drawn = false;
+  function pbLogo(doc, img) {   // returns the logo's top-down vertical centre
     if (img) {
       try {
         const p = doc.getImageProperties(img);
         const k = Math.min(170 / p.width, 33 / p.height), w = p.width * k, h = p.height * k;
         doc.addImage(img, 'JPEG', M, 58 - h, w, h, 'logo');   // anchored bottom-left at y = PAGE_H - 58
+        return 58 - h / 2;
+      } catch (e) { /* text fallback below */ }
+    }
+    fill(doc, WHITE); font(doc, 'bold', 20); str(doc, 'PRESTIGE BIKES', M, PAGE_H - 50);
+    return 43;
+  }
+
+  // Invoice / agreement header: Prestige Bikes logo left, Auto Village logo right, branch lines under the left logo.
+  function brandHeader(doc, st, img, av) {
+    fill(doc, HEADER);
+    rect(doc, 0, PAGE_H - HEADER_H, PAGE_W, HEADER_H);
+    const mid = pbLogo(doc, img);
+    let drawn = false;
+    if (av) {
+      try {
+        const p = doc.getImageProperties(av);
+        const k = Math.min(200 / p.width, 24 / p.height), w = p.width * k, h = p.height * k;
+        doc.addImage(av, 'PNG', PAGE_W - M - w, mid - h / 2, w, h, 'avlogo');
         drawn = true;
       } catch (e) { drawn = false; }
     }
-    if (!drawn) { fill(doc, WHITE); font(doc, 'bold', 20); str(doc, 'PRESTIGE BIKES', M, PAGE_H - 50); }
+    if (!drawn) {
+      fill(doc, [0.11, 0.64, 0.58]); font(doc, 'bold', 18);
+      doc.text(W('AUTO VILLAGE'), PAGE_W - M, mid + 6, { align: 'right' });
+    }
+    const lw = PAGE_W - 2 * M;
+    let y = PAGE_H - 77;
+    for (const [style, size, grey, text] of [['bold', 11, 1.0, branch(st)], ['normal', 8.5, 0.85, legalLine(st)],
+      ['normal', 8, 0.75, contact(st)]]) {
+      if (!text) continue;
+      fill(doc, grey);
+      font(doc, style, fit(doc, text, size, lw, style));
+      str(doc, text, M, y);
+      y -= 13.5;
+    }
+  }
+
+  function header(doc, st, title, right, img) {
+    fill(doc, HEADER);
+    rect(doc, 0, PAGE_H - HEADER_H, PAGE_W, HEADER_H);
+    pbLogo(doc, img);
     const lw = PAGE_W / 2 + 25 - M;
     let y = PAGE_H - 77;
     for (const [style, size, grey, text] of [['bold', 11, 1.0, branch(st)], ['normal', 8.5, 0.85, legalLine(st)],
@@ -209,6 +243,17 @@
     for (const ln of lines) {
       for (const part of split(doc, ln, 'normal', 9, w).slice(0, 2)) { str(doc, part, x, y); y -= 12; }
     }
+    return y;
+  }
+
+  function titleBlock(doc, x, y, title, lines) {   // big document title + number/date, top-aligned with a party block
+    fill(doc, 0.1); font(doc, 'bold', 22); str(doc, title, x, y - 14);
+    y -= 32;
+    lines.forEach(([label, value]) => {
+      fill(doc, 0.45); font(doc, 'bold', 8); str(doc, label, x, y);
+      fill(doc, 0.1); font(doc, 'bold', 10); str(doc, value, x + 52, y);
+      y -= 14;
+    });
     return y;
   }
 
@@ -313,20 +358,25 @@
     const issued = toDate(order.date_issued) || new Date();
     const foot = 'DMT registration & insurance required before leaving showroom · ' +
       'Warranty per Vehicle Sale Agreement · Thank you for your business';
-    const doc = newDoc(`Invoice ${no}`, st);
-    header(doc, st, 'INVOICE', [no, dmy(issued)], img);
+    const doc = newDoc(`Invoice ${no}`, st), av = await avLogo();
+    brandHeader(doc, st, img, av);
     let page = 1;
     const nextPage = () => {
       footerBand(doc, foot, BRAND);
       doc.addPage();
       page += 1;
-      header(doc, st, 'INVOICE', [no, dmy(issued), `Page ${page} (continued)`], img);
+      brandHeader(doc, st, img, av);
+      fill(doc, 0.1); font(doc, 'bold', 10);
+      str(doc, `INVOICE ${no} · ${dmy(issued)} · Page ${page} (continued)`, M, PAGE_H - HEADER_H - 24);
       const top = PAGE_H - HEADER_H - 50;
       band(doc, top, 'DESCRIPTION (continued)', 'AMOUNT (LKR)');
       return top - 4;
     };
 
-    const y = parties(doc, st, 'BILL TO', customer, PAGE_H - HEADER_H - 28) - 18;
+    const top = PAGE_H - HEADER_H - 28, c = customer || {}, pw = PAGE_W / 2 - M - 15;
+    const buyer = [v(c.address), v(c.phone) && 'Tel: ' + v(c.phone), v(c.nic) && 'NIC: ' + v(c.nic)].filter(Boolean);
+    const y = Math.min(titleBlock(doc, M, top, 'INVOICE', [['No.', no], ['Date', dmy(issued)]]),
+      party(doc, PAGE_W / 2 + 10, top, 'BILL TO', c.name, buyer, pw)) - 18;
     const odo = order.odometer_at_delivery || b.odometer || 0;
     let ty = vehicleTable(doc, y, 'DESCRIPTION', 'AMOUNT (LKR)', [
       [vehicleTitle(b), money(order.gross_amount)],
@@ -629,9 +679,9 @@
     return blob(doc);
   }
 
-  async function flowDoc(st, title, right, build, extraFooter = '') {
+  async function flowDoc(st, title, right, build, extraFooter = '') {   // right = null: two-logo brand header
     const img = await logo(), doc = newDoc(title, st);
-    header(doc, st, title, right, img);
+    if (right) header(doc, st, title, right, img); else brandHeader(doc, st, img, await avLogo());
     build(flow(doc), doc);
     return finish(doc, st, extraFooter);
   }
@@ -646,16 +696,16 @@
     const st = settings || {}, b = bike || {}, c = customer || {}, wa = copy === 'whatsapp';
     const inv = v(order.invoice_no), agr = agreementNo(inv);
     const d = toDate(order.date_issued) || new Date();
-    const br = branch(st), lg = legal(st), reg = v(st.reg_no), ho = v(st.ho_address);
+    const br = branch(st), lg = legal(st), ho = v(st.ho_address);
     const odo = order.odometer_at_delivery || b.odometer || 0;
     const authorised = `${esc(br)} · Authorised by ${esc(lg)}`;
     const bullets = (f, items) => items.forEach((t) => f.para(t, STYLE.bullet));
 
-    return flowDoc(st, 'SALE AGREEMENT', [agr, dmy(d)], (f) => {
+    return flowDoc(st, 'SALE AGREEMENT', null, (f) => {
       f.para('VEHICLE SALE AGREEMENT &amp; LIMITED WARRANTY', STYLE.title);
       f.para(authorised, STYLE.sub);
       kvTable(f, [
-        ['Registered Business', `${lg}, trading as Prestige Bikes` + (reg ? ` — Reg. No. ${reg}` : '') + (ho ? `, ${ho}` : '')],
+        ['Registered Business', `${lg}, trading as Prestige Bikes` + (ho ? `, ${ho}` : '')],
         ['Original Importer & Warranty Provider', 'Prestige Bikes (Head Office)'],
         ['Selling Branch', join([br, st.branch_address, st.branch_phone])],
         ['Agreement No.', agr],
@@ -735,21 +785,14 @@
         '<b>Risk:</b> all risk of damage, accident and theft passes to the Buyer once the vehicle ' +
         'leaves the showroom.',
       ]);
-      f.para('7. Test Ride', STYLE.h2);
-      f.para('Any test ride taken before purchase was subject to: a valid Sri Lankan Class A/A1 ' +
-        'licence (copied), no alcohol/drugs/impairing medication, a certified helmet and proper ' +
-        'footwear, and obeying all traffic laws. The rider bears repair costs or the insurance ' +
-        'excess for damage caused by their negligence. The Branch and Head Office are not liable ' +
-        'for injury, loss or death during a test ride.');
-
-      f.para('8. Responsibilities of the Branch and Head Office', STYLE.h2);
+      f.para('7. Responsibilities of the Branch and Head Office', STYLE.h2);
       f.para('Questions about the retail price, delivery date, accessories and registration paperwork ' +
         "are between the Buyer and the Selling Branch. Head Office's liability as importer is " +
         'limited to repairing or replacing verified manufacturing defects under clauses 2 and 3.');
 
-      // Clause 9 travels with the signatures so they never sit alone on a page.
+      // Clause 8 travels with the signatures so they never sit alone on a page.
       const tail = [
-        ['para', '9. Copies of This Agreement', STYLE.h2],
+        ['para', '8. Copies of This Agreement', STYLE.h2],
         ['para', 'The original of this agreement is the printed copy signed by the Buyer and the Selling ' +
           "Branch at delivery. An electronic copy is also sent to the Buyer's WhatsApp number " +
           'above; that copy is computer-generated, carries the same agreement number, and is ' +

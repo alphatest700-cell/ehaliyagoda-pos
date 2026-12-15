@@ -1,7 +1,7 @@
 /* Prestige Bikes — Ehaliyagoda phone app service worker.
    Cache-first for every app file so the app runs offline. Bump CACHE on every release:
    the new worker precaches, skips waiting, deletes old caches, and the page offers a reload. */
-const CACHE = 'ehl-phone-v4';
+const CACHE = 'ehl-phone-v5';
 const FILES = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const FILES = [
   './img/logo.png',
   './img/logo_doc.jpg',
   './img/logo_invoice.jpg',
+  './img/autovillage.png',
   './templates/PDI.pdf',
 ];
 
