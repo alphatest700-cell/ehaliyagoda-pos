@@ -214,14 +214,13 @@ document.addEventListener('touchcancel', endSwipe, {passive:true});
 function applyDark(){
   darkMode = !darkMode;
   document.body.classList.toggle('dark-mode', darkMode);
-  $('dark-icon').innerText = darkMode ? '☀️' : '🌙';
-  $('dark-label').innerText = darkMode ? 'Day Mode' : 'Night Mode';
+  $('dark-switch').checked = darkMode;   // also set on boot, when the saved theme is restored
   try { localStorage.setItem('pb-dark', darkMode ? '1' : '0'); } catch(e){}
 }
 /* Tap passes the event so the circle reveal starts at the button; boot calls it with no event and stays instant */
 function toggleDark(e){
   if(!document.startViewTransition || reducedMotion() || !e) return applyDark();
-  const r = e.currentTarget.getBoundingClientRect(), html = document.documentElement;
+  const r = (e.currentTarget.closest('.theme-switch') || e.currentTarget).getBoundingClientRect(), html = document.documentElement;   // the checkbox itself is hidden
   html.style.setProperty('--vt-x', `${r.left + r.width / 2}px`); html.style.setProperty('--vt-y', `${r.top + r.height / 2}px`);
   html.classList.add('vt-theme');
   document.startViewTransition(applyDark).finished.finally(() => html.classList.remove('vt-theme'));
