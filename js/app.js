@@ -246,6 +246,7 @@ const MODULES = {
   sales:       ['Sell', 'New Sale', moduleSales],
   docs:        ['Documents', 'Invoices · Agreements · Share', moduleDocs],
   reservations:['Reservations', 'Advance Bookings', moduleReservations],
+  leasing:     ['Leasing', 'Proforma Leasing Invoice', moduleLeasing],
   purchase:    ['Purchase', 'Receive Bikes from HO', modulePurchase],
   returns:     ['Return to HO', 'Send Unsold Bikes Back', moduleReturns],
   customers:   ['Customers', 'Customer Directory', moduleCustomers],
@@ -282,7 +283,7 @@ function navTo(type){
   const m = document.querySelector('main'); m.classList.remove('page-in'); void m.offsetWidth; m.classList.add('page-in');
 }
 function openMoreSheet(){
-  const items = [['reservations','bookmark','Reservations'],['purchase','cart','Purchase'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
+  const items = [['reservations','bookmark','Reservations'],['leasing','bank','Leasing Invoice'],['purchase','cart','Purchase'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
     ['payables','card','Payables'],['reports','trend','Reports'],['returns','undo','Return to HO'],['customers','user','Customers'],
     ['summary','file','Summary'],['settings','sliders','Settings']];
   const tile = (go, ic, label) => `<button onclick="closeModal();${go}" class="surface rounded-2xl p-3 flex flex-col items-start gap-3 text-left font-semibold text-sm" style="min-height:92px">
@@ -1925,6 +1926,54 @@ function moduleReports(content){
       <h3 class="${H3}">Bike sales</h3><div class="${GRID} mb-6">${bikes}</div>
       <h3 class="${H3}">Goods by category</h3><div class="${GRID}">${cats}</div>`;
   }).catch(fail('rep-body'));
+}
+
+/* ---------------------------------------------------------------- Leasing */
+function moduleLeasing(content){
+  content.innerHTML = `
+    <div class="surface rounded-2xl p-4 mb-4 text-xs flex items-start gap-2">
+      <span class="text-lg">🏦</span>
+      <p class="opacity-70">A one-off <b>proforma leasing invoice</b> a customer takes to a leasing company before buying. It is <b>not a sale</b> and is not stored — make a fresh copy each time.</p>
+    </div>
+    <div class="grid gap-6 lg:grid-cols-2 max-w-4xl">
+      <div class="space-y-3">
+        <div><label class="field-label">Vehicle</label><select id="ls-bike-id" onchange="updateLeasePreview()" class="input-field"><option>Loading…</option></select></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="field-label">Applicant Name</label><input id="ls-applicant" class="input-field" placeholder="Customer applying"></div>
+          <div><label class="field-label">Leasing Company *</label><input id="ls-company" class="input-field" placeholder="e.g. LB Finance"></div>
+          <div><label class="field-label">Down Payment (LKR)</label><input id="ls-down" type="number" inputmode="decimal" value="0" class="input-field" oninput="updateLeasePreview()"></div>
+          <div><label class="field-label">Lease Term (months)</label><input id="ls-term" type="number" inputmode="numeric" class="input-field" placeholder="e.g. 48"></div>
+        </div>
+        <div><label class="field-label">Notes (optional)</label><input id="ls-notes" class="input-field" placeholder="Any remark for the leasing company"></div>
+      </div>
+      <div>
+        <div id="ls-terminal" class="surface rounded-2xl p-4 text-sm space-y-1.5"></div>
+        <button onclick="generateLeasing()" class="btn-primary w-full rounded-xl py-3 uppercase tracking-wider text-sm mt-3">Generate Leasing Invoice</button>
+      </div>
+    </div>`;
+  refreshInventory().then(()=>{
+    if(!$('ls-bike-id')) return;
+    $('ls-bike-id').innerHTML = bikeOptions();
+    updateLeasePreview();
+  }).catch(e => showToast(e.message, 'error'));
+}
+function updateLeasePreview(){
+  const term = $('ls-terminal'); if(!term) return;
+  const b = bikeById($('ls-bike-id').value);
+  if(!b){ term.innerHTML = '<p class="opacity-50 text-center">Select a vehicle.</p>'; return; }
+  const price = Number(b.sales_price) || 0, down = num('ls-down'), finance = Math.max(price - down, 0);
+  term.innerHTML = `<p class="font-bold">${esc(b.brand)} ${esc(b.model)}</p><p class="text-[11px] opacity-60 font-mono pb-1">${esc(b.chassis_no)}</p>` +
+    row('Vehicle price', `<span class="font-mono">${money(price)}</span>`) +
+    row('Down payment', `<span class="font-mono text-green-600">- ${money(down)}</span>`) +
+    `<div class="flex justify-between items-center pt-2 border-t border-black/10"><span class="font-bold" style="color:#2563eb">AMOUNT TO FINANCE</span><span class="font-display font-bold text-lg" style="color:#2563eb">${money(finance)}</span></div>`;
+}
+function generateLeasing(){
+  const bike = $('ls-bike-id').value, company = $('ls-company').value.trim();
+  if(!bike) return showToast('Select a vehicle.', 'error');
+  if(!company) return showToast('Enter the leasing company name.', 'error');
+  const p = new URLSearchParams({inventory_id:bike, leasing_company:company, applicant:$('ls-applicant').value.trim(),
+    down_payment:$('ls-down').value || 0, term_months:$('ls-term').value || '', notes:$('ls-notes').value.trim()});
+  openDoc('/api/documents/leasing?' + p.toString());
 }
 
 /* --------------------------------------------------------------- Settings */

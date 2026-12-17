@@ -1182,6 +1182,16 @@
                                            payments: clone(resPayments(st, res)), settings: settingsOf(st) });
     return new Doc(blob, `Reservation_${safe(res.reservation_no)}.pdf`);
   });
+  // One-off leasing proforma (not stored), driven by query params, as on the Head Office PC
+  on('GET', '/api/documents/leasing', async (p, d, q) => {
+    let iid;
+    try { iid = pyInt(q.get('inventory_id')); } catch (e) { fail('Bad request.'); }
+    const bike = need(get(S(), 'inventory', iid));
+    const params = { leasing_company: str(q.get('leasing_company')).trim(), applicant: str(q.get('applicant')).trim(),
+                     down_payment: q.get('down_payment') || 0, term_months: str(q.get('term_months')).trim(),
+                     price: q.get('price') || bike.sales_price, notes: str(q.get('notes')).trim() };
+    return new Doc(await PDF().leasing({ bike: clone(bike), params, settings: settingsOf(S()) }), 'Leasing_Proforma.pdf');
+  });
   on('GET', '/api/documents/return-note/<nid>', async ({ nid }) => {
     const st = S(), note = need(get(st, 'return_notes', nid));
     const blob = await PDF().returnNote({ note: clone(note), bikes: clone(noteBikes(st, note)), settings: settingsOf(st) });

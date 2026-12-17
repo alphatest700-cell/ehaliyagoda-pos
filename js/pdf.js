@@ -470,6 +470,74 @@
     return blob(doc);
   }
 
+  // ---------------------------------------------------------------- LEASING PROFORMA (port of HO fill_leasing_invoice)
+  // One-off, not stored. params: {leasing_company, applicant, down_payment, term_months, price, notes, ref?}
+  async function leasing({ bike, params, settings }) {
+    const st = settings || {}, b = bike || {}, p = params || {}, img = await logo();
+    const now = new Date();
+    const ref = v(p.ref) || `EHL-LEASE-${ymd(now).replace(/-/g, '')}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const price = num(p.price) || num(b.sales_price), down = Math.max(num(p.down_payment), 0);
+    const finance = Math.max(price - down, 0), term = v(p.term_months);
+    const doc = newDoc(`Leasing Proforma ${ref}`, st);
+    header(doc, st, 'LEASING INVOICE', ['Proforma for Leasing Facility', ref, dmy(now)], img);
+
+    const w = PAGE_W / 2 - M - 15, phone = v(st.branch_phone);
+    const top = PAGE_H - HEADER_H - 28;
+    const y1 = party(doc, M, top, 'FROM (DEALER)', branch(st),
+      [legalLine(st), v(st.branch_address), phone && 'Tel: ' + phone].filter(Boolean), w);
+    const y2 = party(doc, PAGE_W / 2 + 10, top, 'TO (LEASING COMPANY)', v(p.leasing_company) || 'Leasing Company',
+      [`Applicant: ${v(p.applicant) || '—'}`], w);
+    let ty = vehicleTable(doc, Math.min(y1, y2) - 18, 'VEHICLE DESCRIPTION', 'PRICE (LKR)', [
+      [vehicleTitle(b), money(price)],
+      [`Chassis / VIN: ${v(b.chassis_no)}`, ''],
+      [`Engine No: ${v(b.engine_no)}`, ''],
+      [`Colour: ${v(b.color) || '-'}`, ''],
+    ], HEADER) - 22;
+
+    const row = (label, value, bold = false, color = 0.1) => {
+      font(doc, bold ? 'bold' : 'normal', bold ? 11 : 9.5);
+      fill(doc, color);
+      str(doc, label, PAGE_W - M - 150, ty, 'right');
+      str(doc, value, PAGE_W - M - 8, ty, 'right');
+      ty -= 18;
+    };
+    row('Total Vehicle Price', money(price));
+    row('Customer Down Payment', '- ' + money(down), false, [0.09, 0.5, 0.18]);
+    stroke(doc, 0.85); line(doc, PAGE_W - M - 260, ty + 12, PAGE_W - M, ty + 12);
+    ty -= 4;
+    row('AMOUNT TO FINANCE', money(finance), true, BRAND);
+    if (term) row('Proposed Lease Term', `${term} months`);
+
+    const noteY = ty - 26, bw = PAGE_W - 2 * M - 20;
+    fill(doc, [0.90, 0.94, 1.0]); rect(doc, M, noteY - 10, PAGE_W - 2 * M, 44);
+    fill(doc, [0.15, 0.30, 0.6]);
+    const l1 = 'PROFORMA INVOICE — issued solely to facilitate a leasing application before purchase.';
+    font(doc, 'bold', fit(doc, l1, 8.5, bw, 'bold')); str(doc, l1, M + 10, noteY + 18);
+    const l2 = 'This is NOT a sale, tax invoice, or delivery order. The vehicle is not allocated until the lease is';
+    const l3 = `approved and a final invoice is issued by ${branch(st)}. Prices valid for 7 days.`;
+    font(doc, 'normal', fit(doc, l2, 8, bw)); str(doc, l2, M + 10, noteY + 5);
+    font(doc, 'normal', fit(doc, l3, 8, bw)); str(doc, l3, M + 10, noteY - 6);
+
+    if (v(p.notes)) {
+      fill(doc, 0.45); font(doc, 'bold', 8); str(doc, 'NOTES', M, noteY - 30);
+      fill(doc, 0.1); font(doc, 'normal', 9);
+      split(doc, v(p.notes), 'normal', 9, PAGE_W - 2 * M).slice(0, 3).forEach((ln, i) => str(doc, ln, M, noteY - 44 - i * 12));
+    }
+
+    const sy = 130;
+    stroke(doc, 0.6);
+    line(doc, M, sy, M + 190, sy);
+    line(doc, PAGE_W - M - 190, sy, PAGE_W - M, sy);
+    fill(doc, 0.4); font(doc, 'normal', 8);
+    str(doc, 'Leasing Company Officer', M, sy - 12);
+    str(doc, 'Authorised Signature & Stamp', PAGE_W - M - 190, sy - 12);
+    const who = `For ${branch(st)}`;
+    font(doc, 'normal', fit(doc, who, 7, 190));
+    str(doc, who, PAGE_W - M - 190, sy - 23);
+    footerBand(doc, `Proforma for leasing facilitation only · Subject to lease approval · ${branch(st)}`, HEADER);
+    return blob(doc);
+  }
+
   // ---------------------------------------------------------------- rich text (tiny reportlab markup subset)
   // <b> <i> <font color="#rrggbb" size="n"> <br/> and &amp; &lt; &gt; &nbsp;
   const STYLE = {
@@ -1071,6 +1139,7 @@
         return `Agreement_${safe(n.includes('-AGR-') ? n : agreementNo(n))}${sfx}.pdf`;
       }
       case 'reservation': return `Reservation_${safe(v(no))}.pdf`;
+      case 'leasing': return 'Leasing_Proforma.pdf';
       case 'returnNote': return `ReturnNote_${safe(v(no))}.pdf`;
       case 'pdi': return `PDI_${safe(v(no))}.pdf`;
       case 'receipt': return `Receipt_${safe(v(no))}${sfx}.pdf`;
@@ -1083,7 +1152,7 @@
   }
 
   G.PDF = {
-    invoice, agreement, reservation, returnNote, pdi, receipt, grn, statement, voucher, profit,
+    invoice, agreement, reservation, leasing, returnNote, pdi, receipt, grn, statement, voucher, profit,
     lkrWords, fileName, agreementNo,
     setAssetLoader(fn) { loader = fn; cache.clear(); },
   };
