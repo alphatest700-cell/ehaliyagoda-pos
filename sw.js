@@ -1,7 +1,9 @@
 /* Prestige Bikes — Ehaliyagoda phone app service worker.
    Cache-first for every app file so the app runs offline. Bump CACHE on every release:
-   the new worker precaches, skips waiting, deletes old caches, and the page offers a reload. */
-const CACHE = 'ehl-phone-v10';
+   the new worker precaches, skips waiting, deletes its OWN old caches, and the page offers a reload.
+   Other apps share this origin (github.io, e.g. the Head Office app), so only 'ehl-phone-*' caches are deleted. */
+const PREFIX = 'ehl-phone-';
+const CACHE = PREFIX + 'v11';
 const FILES = [
   './',
   './index.html',
@@ -37,7 +39,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
