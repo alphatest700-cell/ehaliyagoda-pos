@@ -3,7 +3,7 @@
    the new worker precaches, skips waiting, deletes its OWN old caches, and the page offers a reload.
    Other apps share this origin (github.io, e.g. the Head Office app), so only 'ehl-phone-*' caches are deleted. */
 const PREFIX = 'ehl-phone-';
-const CACHE = PREFIX + 'v13';
+const CACHE = PREFIX + 'v14';
 const FILES = [
   './',
   './index.html',
