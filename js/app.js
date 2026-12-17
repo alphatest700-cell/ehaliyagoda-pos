@@ -9,7 +9,6 @@ let customerCache = [];
 let deferredInstall = null;
 let currentModule = 'dashboard';
 
-const HO_VENDOR = 'Prestige Bikes Head Office';
 const PAY_METHODS = ['Cash', 'Bank Transfer', 'Card', 'Leasing DO'];
 const GRID = 'grid gap-3 md:grid-cols-2 xl:grid-cols-3 stagger';
 const H3 = 'section-label mb-3';
@@ -155,7 +154,7 @@ function emptyState(ic, title, sub){
 function skeleton(n=3){ return Array.from({length:n}).map(()=>`<div class="skeleton h-24 w-full"></div>`).join(''); }
 function statusPill(s){
   const c = {Available:'pill-available', Reserved:'pill-reserved', Sold:'pill-sold', Returned:'pill-returned',
-    Active:'pill-reserved', Completed:'pill-passed', Cancelled:'pill-sold', sent:'pill-passed', shared:'pill-passed', cancelled:'pill-sold', failed:'pill-failed',
+    Active:'pill-reserved', Completed:'pill-passed', Accepted:'pill-reserved', Rejected:'pill-failed', Dispatched:'pill-available', Received:'pill-passed', Cancelled:'pill-sold', sent:'pill-passed', shared:'pill-passed', cancelled:'pill-sold', failed:'pill-failed',
     Passed:'pill-passed', Failed:'pill-failed'}[s] || 'pill-pending';
   return `<span class="status-pill ${c}">${esc(s)}</span>`;
 }
@@ -247,7 +246,8 @@ const MODULES = {
   docs:        ['Documents', 'Invoices · Agreements · Share', moduleDocs],
   reservations:['Reservations', 'Advance Bookings', moduleReservations],
   leasing:     ['Leasing', 'Proforma Leasing Invoice', moduleLeasing],
-  purchase:    ['Purchase', 'Receive Bikes from HO', modulePurchase],
+  hostock:     ['HO Stock', 'Head Office Stock · Order', moduleHOStock],
+  hoorders:    ['Orders', 'Orders to Head Office', moduleHOOrders],
   returns:     ['Return to HO', 'Send Unsold Bikes Back', moduleReturns],
   customers:   ['Customers', 'Customer Directory', moduleCustomers],
   summary:     ['Summary', 'Purchases · Sales · Reservations', moduleSummary],
@@ -283,7 +283,7 @@ function navTo(type){
   const m = document.querySelector('main'); m.classList.remove('page-in'); void m.offsetWidth; m.classList.add('page-in');
 }
 function openMoreSheet(){
-  const items = [['reservations','bookmark','Reservations'],['leasing','bank','Leasing Invoice'],['purchase','cart','Purchase'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
+  const items = [['reservations','bookmark','Reservations'],['leasing','bank','Leasing Invoice'],['hostock','bike','HO Stock'],['hoorders','cart','Orders'],['grn','box','Goods Purchase'],['suppliers','truck','Suppliers'],
     ['payables','card','Payables'],['reports','trend','Reports'],['returns','undo','Return to HO'],['customers','user','Customers'],
     ['summary','file','Summary'],['settings','sliders','Settings']];
   const tile = (go, ic, label) => `<button onclick="closeModal();${go}" class="surface rounded-2xl p-3 flex flex-col items-start gap-3 text-left font-semibold text-sm" style="min-height:92px">
@@ -308,7 +308,8 @@ function loadStats(){
       {label:'Counter sales (month)', value:money(s.month_counter_sales_value), accent:'var(--muted-fg)', ic:'bag'},
       {label:'Goods profit (month)', value:money(s.month_goods_profit), accent:'var(--success)', ic:'trend'},
       {label:'Low stock items', value:`${s.low_stock_count ?? 0} item(s)`, accent:'var(--warning)', ic:'alert', go:'goLowStock()'},
-      {label:'Returned to HO', value:`${s.returned ?? 0} bike(s)`, accent:'var(--muted-fg)', ic:'undo', span:'col-span-2'},
+      {label:'HO orders open', value:`${s.ho_orders_open ?? 0} order(s)`, accent:'var(--warning)', ic:'cart', go:"openFeature('hoorders')"},
+      {label:'Returned to HO', value:`${s.returned ?? 0} bike(s)`, accent:'var(--muted-fg)', ic:'undo'},
     ];
     const tiles = cards.slice(0, 4), money_ = cards.slice(4);
     $('stat-cards').innerHTML = `
@@ -371,7 +372,7 @@ function renderInventory(){
     `<button onclick="setInvFilter('${s}')" class="chip ${invFilter===s?'active':''}">${s||'All'} · ${count(s)}</button>`).join('');
   const rows = inventoryCache.filter(i => (!invFilter || i.status === invFilter) &&
     (!q || `${i.brand} ${i.model} ${i.chassis_no} ${i.engine_no}`.toLowerCase().includes(q)));
-  if(!rows.length){ list.innerHTML = emptyState('bike','No matching bikes','Receive bikes from HO in Purchase.'); return; }
+  if(!rows.length){ list.innerHTML = emptyState('bike','No matching bikes','Bikes arrive from Head Office: order them in HO Stock.'); return; }
   list.innerHTML = rows.map(i => {
     const changes = (i.cost_changes || []).length;
     return `
@@ -383,13 +384,14 @@ function renderInventory(){
       <div class="flex flex-wrap gap-1.5 my-3"><span class="vin-plate">${esc(i.chassis_no)}</span><span class="vin-plate">${esc(i.engine_no)}</span></div>
       <div class="text-xs space-y-1">
         ${row('Price', `<b class="font-mono">${money(i.sales_price)}</b>`)}
-        ${row('Cost', `<span class="font-mono">${money(i.cost_price)}</span>${changes ? ` <span class="opacity-50">(changed ${changes}×)</span>` : ''}`)}
+        ${row('Cost', `${i.cost_mode && ['Available','Reserved'].includes(i.status) ? `<span class="opacity-60">price − ${marginText(i)} =</span> ` : ''}<span class="font-mono">${money(i.cost_price)}</span>${changes ? ` <span class="opacity-50">(changed ${changes}×)</span>` : ''}`)}
         ${row('PDI', statusPill(i.pdi_status))}
         ${i.return_note_no ? row('Return note', `<span class="font-mono">${esc(i.return_note_no)}</span>`) : ''}
       </div>
       <div class="grid grid-cols-3 gap-2 mt-3">
         <button onclick="bikeForm(${i.id})" class="btn-ghost text-xs">Edit</button>
-        <button onclick="costForm(${i.id})" class="btn-ghost text-xs">Change cost</button>
+        ${i.cost_mode ? `<button onclick="marginForm(${i.id})" class="btn-ghost text-xs" ${['Sold','Returned'].includes(i.status) ? 'disabled' : ''}>Margin</button>`
+          : `<button onclick="costForm(${i.id})" class="btn-ghost text-xs">Change cost</button>`}
         <button onclick="openDoc('/api/documents/pdi/${i.id}')" class="btn-ghost text-xs">PDI</button>
       </div>
     </div>`; }).join('');
@@ -410,7 +412,7 @@ function bikeForm(id){
       <div><label class="field-label">PDI Status</label><select id="f-pdi" class="input-field">${pdi}</select></div>
       <div><label class="field-label">PDI Job Card No</label><input id="f-job" class="input-field" value="${esc(b.pdi_job_card_no)}"></div>
       <div><label class="field-label">Batch Ref</label><input id="f-batch" class="input-field" value="${esc(b.import_batch_ref)}"></div>
-      <p class="col-span-2 text-xs opacity-70">Cost <b class="font-mono">${money(b.cost_price)}</b> — use <b>Change cost</b> to change it (logged with a reason).</p>
+      <p class="col-span-2 text-xs opacity-70">Cost <b class="font-mono">${money(b.cost_price)}</b> — ${b.cost_mode ? `price − ${marginText(b)}: it follows the price until sold (<b>Margin</b> changes it).` : 'use <b>Change cost</b> to change it (logged with a reason).'}</p>
     </div>`,
     `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Cancel</button>
      <button onclick="saveBike(${id})" class="btn-primary px-5 rounded-xl text-sm">Save</button>`);
@@ -432,13 +434,16 @@ async function saveBike(id){
   }catch(e){ showToast(e.message, 'error'); }
 }
 
-function costForm(id){
-  const b = bikeById(id); if(!b) return;
-  const hist = (b.cost_changes || []).map(c => `
+function costHist(b){
+  return (b.cost_changes || []).map(c => `
     <div class="py-2 border-b border-black/5 text-xs">
       <div class="flex justify-between gap-2"><span class="font-mono">${money(c.old_cost)} → ${money(c.new_cost)}</span><span class="opacity-50">${esc(c.date)}</span></div>
       <div class="opacity-70">${esc(c.reason)} · ${esc(c.username)}</div>
     </div>`).join('') || '<p class="text-xs opacity-50">No changes yet.</p>';
+}
+function costForm(id){
+  const b = bikeById(id); if(!b) return;
+  const hist = costHist(b);
   openModal(`Change cost — ${b.brand} ${b.model}`, `
     <p class="text-xs opacity-70 mb-3">${esc(b.chassis_no)} · current cost <b class="font-mono">${money(b.cost_price)}</b> · ${esc(b.status)}</p>
     <div class="space-y-3">
@@ -455,6 +460,48 @@ async function saveCost(id){
   if(!reason) return showToast('A reason is required.', 'error');
   try{
     const data = await send(`/api/inventory/${id}/cost`, {cost, reason}, 'PUT');
+    showToast(data.message); if(data.warning) showToast(data.warning, 'warning');
+    closeModal(); await refreshInventory(); renderInventory();
+  }catch(e){ showToast(e.message, 'error'); }
+}
+
+/* Head Office bikes: cost = price − margin (% of the price, or a fixed LKR amount), switchable until sold */
+function marginText(b){ return b.cost_mode === 'fixed' ? `${money(b.margin_amount)} fixed` : `${Number(b.margin_pct ?? 0)}%`; }
+let marginCtx = null;
+function marginForm(id){
+  const b = bikeById(id); if(!b) return;
+  marginCtx = {id, price:Number(b.sales_price) || 0, mode:b.cost_mode || 'percent', pct:b.margin_pct ?? 3, amount:b.margin_amount || 0};
+  openModal(`Margin — ${b.brand} ${b.model}`, `
+    <p class="text-xs opacity-70 mb-3">${esc(b.chassis_no)} · price <b class="font-mono">${money(b.sales_price)}</b> · ${esc(b.status)}</p>
+    <div id="mg-seg"></div>
+    <div class="mt-3"><label id="mg-label" class="field-label"></label><input id="mg-val" type="number" inputmode="decimal" class="input-field" oninput="marginCalc()"></div>
+    <div id="mg-preview" class="surface rounded-2xl p-3 text-sm space-y-1 mt-3"></div>
+    <p class="text-[11px] opacity-60 mt-2">The cost follows the price until the bike is sold. The most discount allowed is the margin.</p>
+    <p class="field-label mt-4">History</p><div class="max-h-48 overflow-y-auto">${costHist(b)}</div>`,
+    `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Cancel</button>
+     <button id="mg-save" onclick="saveMargin()" class="btn-primary px-5 rounded-xl text-sm">Save margin</button>`);
+  setMarginMode(marginCtx.mode);
+}
+function setMarginMode(m){
+  const c = marginCtx; c.mode = m;
+  $('mg-seg').innerHTML = segHtml([['percent','% of price'],['fixed','Fixed LKR']], m, 'setMarginMode');
+  $('mg-label').innerText = m === 'fixed' ? 'Margin (LKR)' : 'Margin (% of the price)';
+  $('mg-val').value = m === 'fixed' ? c.amount : c.pct;
+  marginCalc();
+}
+function marginCalc(){
+  const c = marginCtx, v = parseFloat($('mg-val').value) || 0;
+  c[c.mode === 'fixed' ? 'amount' : 'pct'] = v;
+  const margin = c.mode === 'fixed' ? v : Math.round(c.price * v) / 100, cost = c.price - margin, bad = v < 0 || cost < 0;
+  $('mg-preview').innerHTML = row('Price', `<span class="font-mono">${money(c.price)}</span>`) +
+    row(`Margin${c.mode === 'fixed' ? '' : ` (${v}%)`}`, `<span class="font-mono">− ${money(margin)}</span>`) +
+    row('<b>Cost</b>', `<b class="font-mono">${money(cost)}</b>`) + (bad ? '<p class="below-cost pt-1">The margin must be 0 or more and not above the price.</p>' : '');
+  $('mg-save').disabled = bad;
+}
+async function saveMargin(){
+  const c = marginCtx;
+  try{
+    const data = await send(`/api/inventory/${c.id}/margin`, {mode:c.mode, pct:c.pct, amount:c.amount}, 'PUT');
     showToast(data.message); if(data.warning) showToast(data.warning, 'warning');
     closeModal(); await refreshInventory(); renderInventory();
   }catch(e){ showToast(e.message, 'error'); }
@@ -823,119 +870,147 @@ async function downloadTemplate(){
   catch(e){ showToast(e.message, 'error'); }
 }
 
-/* --------------------------------------------------------------- Purchase */
-let purchaseRows = [];
-let hoVendorId = null;
-const ACT = 'btn-primary px-4 rounded-xl text-sm';
-const GHO = 'btn-ghost px-4 text-sm';
-
-async function loadHOVendor(){
-  await refreshVendors();
-  if(!vendorCache.some(v => v.name === HO_VENDOR)){ await send('/api/vendors', {name:HO_VENDOR}); await refreshVendors(); }
-  hoVendorId = (vendorCache.find(v => v.name === HO_VENDOR) || {}).id || null;
-}
-function vendorOptions(){
-  return `<option value="">— No vendor —</option>` +
-    vendorCache.map(v=>`<option value="${v.id}" ${v.id===hoVendorId?'selected':''}>${esc(v.name)}</option>`).join('');
-}
-function modulePurchase(content){
+/* --------------------------------------------- HO Stock: order bikes from Head Office */
+let hoStockCache = {stock:[]}, hoCart = [], hoKind = 'restock';
+const when = s => String(s || '').slice(0, 16).replace('T', ' ');
+function moduleHOStock(content){
   content.innerHTML = `
-    <div class="flex gap-2 mb-5">
-      <button id="tab-manual" onclick="switchPurchaseTab('manual')" class="${ACT}">➕ Enter bikes</button>
-      <button id="tab-excel" onclick="switchPurchaseTab('excel')" class="${GHO}">📥 Excel upload</button>
-    </div>
-    <div id="purchase-body">${skeleton(2)}</div>`;
-  loadHOVendor().catch(e => showToast(e.message, 'error')).then(() => switchPurchaseTab('manual'));
-}
-function switchPurchaseTab(tab){
-  if(!$('tab-manual')) return;
-  $('tab-manual').className = tab==='manual' ? ACT : GHO;
-  $('tab-excel').className  = tab==='excel'  ? ACT : GHO;
-  tab==='manual' ? renderManualPurchase() : renderExcelPurchase();
-}
-function renderManualPurchase(){
-  if(!purchaseRows.length) purchaseRows = [blankRow()];
-  $('purchase-body').innerHTML = `
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-      <div><label class="field-label">Vendor</label><select id="mp-vendor" class="input-field">${vendorOptions()}</select></div>
-      <div><label class="field-label">Batch Reference</label><input id="mp-ref" class="input-field" placeholder="e.g. HO-2026-12"></div>
-    </div>
-    <div id="mp-rows" class="space-y-3"></div>
-    <div class="grid grid-cols-2 gap-2 mt-4">
-      <button onclick="addPurchaseRow()" class="btn-ghost text-sm">＋ Add bike</button>
-      <button onclick="savePurchase()" class="btn-primary rounded-xl text-sm">Save Purchase</button>
-    </div>`;
-  renderPurchaseRows();
-}
-function blankRow(){ return {brand:'',model:'',year:new Date().getFullYear(),chassis_no:'',engine_no:'',color:'',cost_price:'',sales_price:''}; }
-const PFIELDS = [['brand','Brand *'],['model','Model *'],['year','Year *','numeric'],['color','Color'],
-  ['chassis_no','Chassis No *'],['engine_no','Engine No *'],['cost_price','Cost (LKR)','decimal'],['sales_price','Sales Price (LKR)','decimal']];
-function renderPurchaseRows(){
-  $('mp-rows').innerHTML = purchaseRows.map((r,i)=>`
-    <div class="surface rounded-2xl p-3">
-      <div class="flex justify-between items-center mb-2"><span class="text-xs font-bold opacity-60">Bike ${i+1}</span>
-        ${purchaseRows.length>1 ? `<button onclick="removePurchaseRow(${i})" class="tap px-3 text-xs font-bold text-[#dc2626]">✕ Remove</button>` : ''}</div>
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">${PFIELDS.map(([k,l,m])=>`
-        <div><label class="field-label">${l}</label><input class="input-field" ${m?`type="number" inputmode="${m}"`:''} data-i="${i}" data-k="${k}" value="${esc(r[k])}" oninput="editPurchase(this)"></div>`).join('')}</div>
-    </div>`).join('');
-}
-function editPurchase(el){ purchaseRows[+el.dataset.i][el.dataset.k] = el.value; }
-function addPurchaseRow(){ purchaseRows.push(blankRow()); renderPurchaseRows(); }
-function removePurchaseRow(i){ purchaseRows.splice(i,1); renderPurchaseRows(); }
-async function savePurchase(){
-  const items = purchaseRows.filter(r=>r.brand||r.model||r.chassis_no||r.engine_no);
-  if(!items.length) return showToast('Add at least one bike.', 'error');
-  try{
-    const data = await send('/api/purchase/manual', {vendor_id:$('mp-vendor').value||null, reference:$('mp-ref').value, items});
-    showToast(data.message, data.errors && data.errors.length ? 'warning' : 'success');
-    purchaseRows = [];
-    if(data.errors && data.errors.length) renderManualPurchase(); else openFeature('inventory');
-  }catch(e){ showToast(e.message, 'error'); }
-}
-function renderExcelPurchase(){
-  $('purchase-body').innerHTML = `
-    <div class="grid grid-cols-1 md:grid-cols-5 gap-6">
-      <div class="md:col-span-3 dropzone rounded-2xl p-5 md:p-8 text-center" id="dropzone">
-        <div class="text-3xl mb-3">📥</div>
-        <p class="text-sm font-bold mb-1">Choose the PURCHASE.xlsx from HO</p>
-        <p class="text-xs opacity-60 mb-4">.xlsx only — one row per bike.</p>
-        <input type="file" id="xlsx-file" accept=".xlsx" class="block mx-auto text-xs file:mr-3 file:py-3 file:px-4 file:rounded-xl file:border-0 file:bg-[#D31D24] file:text-white file:font-bold cursor-pointer"/>
-        <p id="file-chosen" class="text-[11px] font-mono opacity-60 mt-3"></p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4 text-left">
-          <div><label class="field-label">Vendor</label><select id="po-vendor" class="input-field">${vendorOptions()}</select></div>
-          <div><label class="field-label">Batch Reference</label><input id="po-ref" class="input-field" placeholder="e.g. HO-2026-12"></div>
+    <p id="ho-updated" class="text-xs opacity-70 mb-3"></p>
+    <div class="surface rounded-2xl p-4 mb-4">
+      <div class="flex justify-between items-center gap-2"><p class="font-semibold text-sm">🛒 Order to Head Office</p>
+        <button onclick="hoModelForm()" class="link-btn tap px-2">＋ Request a model</button></div>
+      <div id="ho-lines" class="text-xs space-y-1 mt-2"></div>
+      <div id="ho-form" class="space-y-3 mt-3">
+        <div id="ho-kind">${segHtml([['restock','📦 Restock'],['customer','👤 Customer pre-order']], hoKind, 'setHOKind')}</div>
+        <div id="ho-cust-box" class="space-y-3 ${hoKind === 'customer' ? '' : 'hidden'}">
+          <div><label class="field-label">Customer *</label>
+            <div class="flex gap-2"><select id="ho-cust" class="input-field"><option>Loading…</option></select>
+              <button onclick="customerForm(0)" class="btn-ghost px-3 shrink-0 text-sm">＋ New</button></div></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="field-label">Advance (LKR)</label><input id="ho-adv" type="number" inputmode="decimal" value="0" class="input-field"></div>
+            <div><label class="field-label">Paid via</label><select id="ho-pay" class="input-field">${payOptions()}</select></div>
+          </div>
+          <div><label class="field-label">Reference (optional)</label><input id="ho-ref" class="input-field" placeholder="Receipt / slip no."></div>
         </div>
-        <button onclick="uploadSpreadsheet()" class="mt-5 w-full btn-primary rounded-xl text-sm">Import</button>
-        <div id="upload-status" class="mt-3 text-xs"></div>
+        <div><label class="field-label">Notes (optional)</label><input id="ho-notes" class="input-field"></div>
+        <button id="ho-go" onclick="placeHOOrder()" class="btn-primary w-full rounded-xl py-3 uppercase tracking-wider text-sm">Place order</button>
       </div>
-      <div class="md:col-span-2 surface rounded-2xl p-4">
-        <p class="text-xs font-bold mb-2 text-[#D31D24]">Columns (header optional)</p>
-        <ul class="text-[11px] space-y-1.5 font-mono opacity-80">
-          <li>1 · Brand</li><li>2 · Model</li><li>3 · Year of Manufacture</li>
-          <li>4 · Chassis No <span class="opacity-50">(unique)</span></li>
-          <li>5 · Engine No <span class="opacity-50">(unique)</span></li>
-          <li>6 · Color</li><li>7 · Cost</li><li>8 · Sales Price</li>
-        </ul>
-        <p class="text-[11px] opacity-50 mt-3">No header row? Columns are matched by this order. Duplicate chassis numbers are skipped.</p>
-      </div>
-    </div>`;
-  const fi = $('xlsx-file');
-  fi.addEventListener('change', ()=>{ $('file-chosen').innerText = fi.files[0] ? '📄 '+fi.files[0].name : ''; });
-  const dz = $('dropzone');
-  ['dragover','dragleave','drop'].forEach(evt => dz.addEventListener(evt, e=>{
-    e.preventDefault(); dz.classList.toggle('drag', evt==='dragover');
-    if(evt==='drop' && e.dataTransfer.files[0]){ fi.files = e.dataTransfer.files; $('file-chosen').innerText = '📄 '+e.dataTransfer.files[0].name; }
-  }));
+    </div>
+    <input id="ho-search" type="search" oninput="renderHOStock()" placeholder="Search model, colour or chassis…" class="input-field mb-3"/>
+    <div id="ho-list" class="${GRID}">${skeleton()}</div>`;
+  renderHOLines();
+  refreshCustomers().then(() => { if($('ho-cust')) $('ho-cust').innerHTML = custOptions(); }).catch(e => showToast(e.message, 'error'));
+  api('/api/ho/stock').then(d => { hoStockCache = d; renderHOStock(); }).catch(fail('ho-list'));
 }
-async function uploadSpreadsheet(){
-  const fileInput = $('xlsx-file'), status = $('upload-status');
-  if(!fileInput.files[0]) return showToast('Choose a spreadsheet to import.', 'error');
-  status.innerHTML = `<div class="opacity-70">Importing…</div>`;
+function renderHOStock(){
+  const list = $('ho-list'); if(!list) return;
+  const d = hoStockCache, q = ($('ho-search')?.value || '').toLowerCase().trim();
+  $('ho-updated').innerText = d.updated_at ? `Head Office stock · updated ${when(d.updated_at)}` : 'Sync to load Head Office stock.';
+  const rows = d.stock.map((b, n) => [b, n]).filter(([b]) => !q || `${b.brand} ${b.model} ${b.color} ${b.chassis_no}`.toLowerCase().includes(q));
+  if(!rows.length){ list.innerHTML = d.stock.length ? emptyState('search','No match',`Nothing matches “${q}”.`) : emptyState('box','No Head Office stock yet','Tap Sync to load it.'); return; }
+  list.innerHTML = rows.map(([b, n]) => { const inCart = hoCart.some(l => l.chassis_no === b.chassis_no); return `
+    <button ${b.on_order ? 'disabled' : `onclick="toggleHOBike(${n})"`} aria-pressed="${inCart}" class="surface rounded-2xl p-4 text-left w-full ${inCart ? 'ring-2 ring-[#D31D24]' : ''} ${b.on_order ? 'opacity-60' : ''}">
+      <div class="flex justify-between items-start gap-2">
+        <div class="min-w-0"><p class="font-bold">${esc(b.brand)} ${esc(b.model)}</p><p class="text-[11px] opacity-60">${esc(b.year)} · ${esc(b.color) || '—'}</p></div>
+        ${b.on_order ? '<span class="status-pill pill-reserved shrink-0">On order</span>' : inCart ? '<span class="status-pill pill-passed shrink-0">✓ In order</span>' : ''}
+      </div>
+      <div class="flex flex-wrap gap-1.5 my-3"><span class="vin-plate">${esc(b.chassis_no)}</span></div>
+      <div class="text-xs">${row('Price', `<b class="font-mono">${money(b.sales_price)}</b>`)}</div>
+    </button>`; }).join('');
+}
+function toggleHOBike(n){
+  const b = hoStockCache.stock[n]; if(!b || b.on_order) return;
+  const i = hoCart.findIndex(l => l.chassis_no === b.chassis_no);
+  i >= 0 ? hoCart.splice(i, 1) : hoCart.push({chassis_no:b.chassis_no, brand:b.brand, model:b.model, color:b.color, sales_price:b.sales_price});
+  buzz(8); renderHOLines(); renderHOStock();
+}
+function renderHOLines(){
+  const box = $('ho-lines'); if(!box) return;
+  box.innerHTML = hoCart.length ? hoCart.map((l, n) => `
+    <div class="flex justify-between items-center gap-2 py-1 border-b border-black/5">
+      <span class="min-w-0">${l.chassis_no ? `${esc(l.brand)} ${esc(l.model)} · <span class="font-mono">${esc(l.chassis_no)}</span>` : `${l.qty} × ${esc(l.brand)} ${esc(l.model)} · ${esc(l.color) || 'any colour'}`}</span>
+      <button onclick="hoCart.splice(${n},1);renderHOLines();renderHOStock()" class="tap px-3 font-bold text-[#dc2626] shrink-0" aria-label="Remove">✕</button>
+    </div>`).join('') : '<p class="opacity-60">Tap bikes below, or request a model.</p>';
+  $('ho-form').classList.toggle('hidden', !hoCart.length);
+}
+function setHOKind(k){
+  hoKind = k;
+  $('ho-kind').innerHTML = segHtml([['restock','📦 Restock'],['customer','👤 Customer pre-order']], k, 'setHOKind');
+  $('ho-cust-box').classList.toggle('hidden', k !== 'customer');
+}
+function hoModelForm(){
+  openModal('Request a model', `
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="field-label">Brand *</label><input id="hm-brand" class="input-field"></div>
+      <div><label class="field-label">Model *</label><input id="hm-model" class="input-field"></div>
+      <div><label class="field-label">Colour</label><input id="hm-color" class="input-field" placeholder="any"></div>
+      <div><label class="field-label">Qty</label><input id="hm-qty" type="number" inputmode="numeric" value="1" class="input-field"></div>
+    </div>`,
+    `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Cancel</button>
+     <button onclick="addHOModel()" class="btn-primary px-5 rounded-xl text-sm">Add to order</button>`);
+}
+function addHOModel(){
+  const l = {brand:$('hm-brand').value.trim(), model:$('hm-model').value.trim(), color:$('hm-color').value.trim(), qty:parseInt($('hm-qty').value, 10) || 0};
+  if(!l.brand || !l.model) return showToast('Enter the brand and model.', 'error');
+  if(l.qty < 1) return showToast('Quantity must be 1 or more.', 'error');
+  hoCart.push(l); closeModal(); renderHOLines();
+}
+async function placeHOOrder(){
+  if(!hoCart.length) return showToast('Add a bike or a model first.', 'error');
+  const body = {kind:hoKind, notes:$('ho-notes').value.trim(),
+    lines:hoCart.map(l => l.chassis_no ? {chassis_no:l.chassis_no} : {brand:l.brand, model:l.model, color:l.color, qty:l.qty})};
+  if(hoKind === 'customer'){
+    body.customer_id = $('ho-cust').value;
+    if(!body.customer_id) return showToast('Select the customer.', 'error');
+    body.advance = {amount:num('ho-adv'), method:$('ho-pay').value, reference:$('ho-ref').value.trim()};
+  }
+  $('ho-go').disabled = true;
   try{
-    const data = await send('/api/purchase/bulk-upload', {rows: await readXlsxRows(fileInput.files[0]),
-      vendor_id: $('po-vendor').value || null, reference: $('po-ref').value});
-    showToast(data.message); openFeature('inventory');
-  }catch(e){ status.innerHTML = ''; showToast(e.message, 'error'); }
+    const d = await send('/api/ho/orders', body);
+    hoCart = []; showToast(d.message);
+    openFeature('hostock');
+    openModal('Order saved', `${TICK}<p class="text-sm text-center">Order <b class="font-mono">${esc(d.order_no)}</b> saved.<br>Tap <b>Sync</b> to send it to Head Office.</p>`,
+      `${body.kind === 'customer' ? `<button onclick="openDoc('/api/documents/preorder/${d.id}')" class="btn-primary px-4 rounded-xl text-sm">🧾 Pre-order receipt</button>` : ''}
+       <button onclick="closeModal();pullSync()" class="btn-ghost px-4 text-sm">${icon('refresh','w-4 h-4 inline')} Sync now</button>
+       <button onclick="closeModal();openFeature('hoorders')" class="btn-ghost px-4 text-sm">Done</button>`);
+  }catch(e){ showToast(e.message, 'error'); if($('ho-go')) $('ho-go').disabled = false; }
+}
+
+/* ---------------------------------------------------- Orders to Head Office */
+let hoOrderCache = [];
+function moduleHOOrders(content){
+  content.innerHTML = `<button onclick="navTo('hostock')" class="btn-primary w-full rounded-xl text-sm mb-4">＋ New order from HO Stock</button>
+    <div id="hoo-list" class="${GRID}">${skeleton()}</div>`;
+  api('/api/ho/orders').then(list => {
+    hoOrderCache = list;
+    const box = $('hoo-list'); if(!box) return;
+    box.innerHTML = list.length ? list.map(o => `
+      <div class="surface rounded-2xl p-4">
+        <div class="flex justify-between items-start gap-2">
+          <div class="min-w-0"><p class="font-mono text-xs font-bold">${esc(o.order_no)}</p>
+            <p class="font-semibold">${o.kind === 'customer' ? esc(o.customer ? o.customer.name : '') : 'Restock'}</p>
+            <p class="text-[11px] opacity-60">${esc(o.date)}${o.dn_no ? ' · ' + esc(o.dn_no) : ''}</p></div>
+          ${statusPill(o.display_status)}
+        </div>
+        ${o.display_status === 'Rejected' && o.reason ? `<p class="text-xs below-cost mt-2">${esc(o.reason)}</p>` : ''}
+        <div class="text-xs space-y-1 mt-3">
+          ${o.lines.map(l => l.chassis_no ? row(`${esc(l.brand)} ${esc(l.model)}`, `<span class="font-mono">${esc(l.chassis_no)}</span>`)
+            : row(`${l.qty} × ${esc(l.brand)} ${esc(l.model)}`, esc(l.color) || 'any colour')).join('')}
+          ${o.advance ? row('Advance', `<span class="font-mono text-green-600">${money(o.advance.amount)}</span> · ${esc(o.advance.method)}`) : ''}
+          ${o.notes ? `<p class="opacity-60">${esc(o.notes)}</p>` : ''}
+        </div>
+        ${o.kind === 'customer' || o.can_cancel ? `<div class="grid grid-cols-2 gap-2 mt-3">
+          ${o.kind === 'customer' ? `<button onclick="openDoc('/api/documents/preorder/${o.id}')" class="btn-ghost text-xs">🧾 Receipt</button>` : ''}
+          ${o.can_cancel ? `<button onclick="cancelHOOrder(${o.id})" class="btn-ghost text-xs" style="color:#dc2626">Cancel</button>` : ''}
+        </div>` : ''}
+      </div>`).join('') : emptyState('cart','No orders yet','Order bikes from HO Stock.');
+  }).catch(fail('hoo-list'));
+}
+async function cancelHOOrder(id){
+  const o = hoOrderCache.find(x => x.id === id) || {};
+  if(!confirm(`Cancel order ${o.order_no}? Head Office is told on the next Sync.`)) return;
+  try{ showToast((await send(`/api/ho/orders/${id}/cancel`, {})).message); openFeature('hoorders'); }
+  catch(e){ showToast(e.message, 'error'); }
 }
 
 /* ----------------------------------------------------------- Return to HO */
@@ -1057,7 +1132,7 @@ async function saveCustomer(id){
     await refreshCustomers();
     renderCustomers();
     // opened from Sell / Reserve: refresh the picker and select the new customer
-    ['sale-cust', 'res-cust'].forEach(s => { if($(s)) $(s).innerHTML = custOptions(data.id || $(s).value); });
+    ['sale-cust', 'res-cust', 'ho-cust'].forEach(s => { if($(s)) $(s).innerHTML = custOptions(data.id || $(s).value); });
   }catch(e){ showToast(e.message, 'error'); }
 }
 async function deleteCustomer(id){
@@ -1101,7 +1176,7 @@ function renderSummaryPurchases(){
         </summary>
         <div class="po-items mt-3 text-xs">Loading…</div>
         <button onclick="poForm(${p.id})" class="btn-ghost w-full mt-3 text-xs">Edit PO</button>
-      </details>`).join('') : emptyState('file','No purchases yet','Receive bikes in Purchase.');
+      </details>`).join('') : emptyState('file','No purchases yet','Head Office dispatches appear here after Sync.');
   }).catch(fail('summary-body'));
 }
 function loadPO(el, id){
@@ -1977,7 +2052,7 @@ function generateLeasing(){
 }
 
 /* --------------------------------------------------------------- Settings */
-const SETTING_FIELDS = [['branch_name','Branch name'],['legal_name','Authorised by (legal name)'],
+const SETTING_FIELDS = [['branch_name','Branch name'],['branch_margin_pct','Branch margin (%) on new Head Office bikes'],['legal_name','Authorised by (legal name)'],
   ['branch_address','Branch address'],['branch_phone','Branch phone'],['ho_address','Head Office address']];
 
 function moduleSettings(content){

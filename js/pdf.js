@@ -470,6 +470,53 @@
     return blob(doc);
   }
 
+  // ---------------------------------------------------------------- PRE-ORDER (bike ordered from Head Office)
+  async function preorder({ order, customer, settings }) {
+    const st = settings || {}, o = order || {}, img = await logo();
+    const no = v(o.order_no), adv = o.advance || null;
+    const doc = newDoc(`Pre-order ${no}`, st);
+    header(doc, st, 'PRE-ORDER RECEIPT', ['Bike ordered from Head Office', no, dmy(toDate(o.date) || new Date())], img);
+
+    const y = parties(doc, st, 'ORDERED FOR', customer, PAGE_H - HEADER_H - 28) - 18;
+    const rows = [];
+    for (const l of o.lines || []) {
+      if (v(l.chassis_no)) {
+        rows.push([join([l.brand, l.model], ' ') || v(l.chassis_no), l.sales_price ? money(l.sales_price) : '']);
+        rows.push([join([`Chassis / VIN: ${v(l.chassis_no)}`, v(l.color) && `Colour: ${v(l.color)}`], ' · '), '']);
+      } else {
+        rows.push([`${qty(l.qty) || 1} x ${join([l.brand, l.model], ' ')}`, '']);
+        rows.push([`Colour: ${v(l.color) || 'any'}`, '']);
+      }
+    }
+    let ty = vehicleTable(doc, y, 'REQUESTED VEHICLE(S)', 'PRICE (LKR)', rows.slice(0, 24), HEADER) - 22;
+
+    font(doc, 'bold', 11); fill(doc, BRAND);
+    str(doc, 'ADVANCE PAID', PAGE_W - M - 130, ty, 'right');
+    str(doc, money(adv ? adv.amount : 0), PAGE_W - M - 8, ty, 'right');
+    if (adv) {
+      fill(doc, 0.45); font(doc, 'bold', 8); str(doc, 'ADVANCE PAID VIA', M, ty);
+      fill(doc, 0.1); font(doc, 'normal', 10); str(doc, join([adv.method || 'Cash', adv.reference], ' · '), M, ty - 14);
+    }
+    ty -= 34;
+    if (v(o.notes)) {
+      fill(doc, 0.35); font(doc, 'normal', 9);
+      for (const part of split(doc, `Notes: ${v(o.notes)}`, 'normal', 9, PAGE_W - 2 * M).slice(0, 3)) { str(doc, part, M, ty); ty -= 12; }
+      ty -= 6;
+    }
+
+    const noteY = Math.max(ty - 20, 170);
+    const note = 'Bike ordered from Head Office; advance is adjusted on delivery.';
+    fill(doc, [0.97, 0.93, 0.86]); rect(doc, M, noteY - 6, PAGE_W - 2 * M, 30);
+    fill(doc, [0.6, 0.42, 0.05]);
+    font(doc, 'bold', fit(doc, note, 8.5, PAGE_W - 2 * M - 20, 'bold'));
+    str(doc, note, M + 10, noteY + 8);
+
+    signatures(doc, st);
+    footerBand(doc, 'Pre-order receipt · not an invoice · the bike is reserved for you when it arrives from Head Office',
+      HEADER);
+    return blob(doc);
+  }
+
   // ---------------------------------------------------------------- LEASING PROFORMA (port of HO fill_leasing_invoice)
   // One-off, not stored. params: {leasing_company, applicant, down_payment, term_months, price, notes, ref?}
   async function leasing({ bike, params, settings }) {
@@ -1139,6 +1186,7 @@
         return `Agreement_${safe(n.includes('-AGR-') ? n : agreementNo(n))}${sfx}.pdf`;
       }
       case 'reservation': return `Reservation_${safe(v(no))}.pdf`;
+      case 'preorder': return `PreOrder_${safe(v(no))}.pdf`;
       case 'leasing': return 'Leasing_Proforma.pdf';
       case 'returnNote': return `ReturnNote_${safe(v(no))}.pdf`;
       case 'pdi': return `PDI_${safe(v(no))}.pdf`;
@@ -1152,7 +1200,7 @@
   }
 
   G.PDF = {
-    invoice, agreement, reservation, leasing, returnNote, pdi, receipt, grn, statement, voucher, profit,
+    invoice, agreement, reservation, preorder, leasing, returnNote, pdi, receipt, grn, statement, voucher, profit,
     lkrWords, fileName, agreementNo,
     setAssetLoader(fn) { loader = fn; cache.clear(); },
   };

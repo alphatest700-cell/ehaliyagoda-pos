@@ -148,6 +148,8 @@
       vendor_id: b.vendor_id, vendor: v ? v.name : '', status: b.status, pdi_status: b.pdi_status,
       cost_changes: st.cost_changes.filter(c => c.inventory_id === b.id).map(costChangeDict),
       return_note_no: note ? note.note_no : null,
+      cost_mode: b.cost_mode || null, margin_pct: b.margin_pct ?? null, margin_amount: b.margin_amount ?? null,
+      from_dn: b.from_dn || null,
     };
   }
   const noteBikes = (st, n) => st.inventory.filter(b => b.return_note_id === n.id).sort((a, b) => a.id - b.id);
@@ -293,7 +295,8 @@
              month_sales_count: month.length, month_sales_value: round(sumBy(month, o => o.net_amount), 2),
              goods_stock_value: round(sumBy(items, i => i.stock_value), 2),
              low_stock_count: items.filter(i => i.active && i.low_stock).length,
-             month_counter_sales_value: round(counter, 2), month_goods_profit: round(profit, 2) };
+             month_counter_sales_value: round(counter, 2), month_goods_profit: round(profit, 2),
+             ho_orders_open: st.ho_orders.filter(isOpen).length };
   });
 
   on('GET', '/api/settings', () => settingsOf(S()));
@@ -405,13 +408,6 @@
     cost_price: 0, sales_price: 0, odometer: 0, import_batch_ref: '', pdi_job_card_no: '', status: 'Available',
     pdi_status: 'Pending', return_note_id: null, created_at: now(), ...fields });
 
-  on('POST', '/api/inventory', (p, d) => tx(st => {
-    const [clean, err] = validateBike(st, d);
-    if (err) fail(err);
-    const bike = newBike(st, { ...clean, status: 'Available' });
-    return { message: 'Vehicle added to inventory.', id: bike.id };
-  }));
-
   const belowCostMsg = cost => `Price cannot go below the purchase cost (LKR ${fmt0(cost)}).`;
 
   /** _price_and_net -> [price, net, error] */
@@ -449,9 +445,14 @@
     const bike = need(get(st, 'inventory', iid));
     const [clean, err] = validateBike(st, d, bike);
     if (err) fail(err);
+    // a Head Office bike's cost follows its price (price − margin) until it is sold
+    const follows = !!bike.cost_mode && ['Available', 'Reserved'].includes(bike.status);
+    if (follows) clean.cost_price = marginCost(bike, clean.sales_price);
+    if (follows && clean.cost_price < 0) fail(negativeCostMsg);
     if (['Available', 'Reserved'].includes(bike.status) && clean.sales_price < clean.cost_price)
       fail(belowCostMsg(clean.cost_price));
-    if (clean.cost_price !== bike.cost_price) logCostChange(st, bike, clean.cost_price, txt(d.cost_reason) || 'Edited');
+    if (clean.cost_price !== bike.cost_price)
+      logCostChange(st, bike, clean.cost_price, follows ? 'Price change' : txt(d.cost_reason) || 'Edited');
     Object.assign(bike, clean);
     if (has(d, 'status') && !['Sold', 'Returned'].includes(bike.status)) bike.status = d.status;
     return { message: 'Vehicle updated.', warning: costWarning(st, bike) };
@@ -471,16 +472,34 @@
     return out;
   }));
 
+  /** Head Office bikes: cost = price − margin (percent of the price, or a fixed LKR amount). */
+  const marginCost = (b, price) => round(b.cost_mode === 'fixed' ? price - (b.margin_amount || 0)
+                                                                 : price * (1 - (b.margin_pct || 0) / 100), 2);
+  const negativeCostMsg = 'Cost cannot be negative: the margin is more than the price.';
+  on('PUT', '/api/inventory/<iid>/margin', ({ iid }, d) => tx(st => {
+    const bike = need(get(st, 'inventory', iid));
+    if (bike.status === 'Sold') fail('This bike is sold: its margin can no longer change.');
+    if (bike.status === 'Returned') fail('This vehicle was returned to Head Office.');
+    const mode = d.mode;
+    if (!['percent', 'fixed'].includes(mode)) fail('Margin mode must be percent or fixed.');
+    let val;
+    try { val = round(num(mode === 'percent' ? d.pct : d.amount), 2); } catch (e) { fail('Margin must be a number.'); }
+    if (val < 0) fail('Margin cannot be negative.');
+    const next = { cost_mode: mode, margin_pct: mode === 'percent' ? val : bike.margin_pct ?? marginPct(st),
+                   margin_amount: mode === 'fixed' ? val : bike.margin_amount ?? 0 };
+    const cost = marginCost(next, bike.sales_price);
+    if (cost < 0) fail(negativeCostMsg);
+    Object.assign(bike, next);
+    if (cost !== bike.cost_price) logCostChange(st, bike, cost, 'Margin change');
+    const out = { message: `Margin saved: cost now LKR ${fmt0(cost)}.` };
+    const warning = costWarning(st, bike);
+    if (warning) out.warning = warning;
+    return out;
+  }));
+
   // =========================================================================
-  // BULK PURCHASE IMPORT ({rows} = first sheet as a 2D array, header row included if any)
+  // EXCEL HELPERS ({rows} = first sheet as a 2D array, header row included if any)
   // =========================================================================
-  const EXPECTED_ORDER = ['Brand', 'Model', 'Year of Manufacture', 'Chassis No', 'Engine No', 'Color', 'Cost',
-                          'Sales Price'];
-  const REQUIRED_FIELDS = {
-    'Brand': ['brand'], 'Model': ['model'], 'Year of Manufacture': ['yearofmanufacture', 'year', 'manufactureyear'],
-    'Chassis No': ['chassisno', 'chassisnumber', 'chassis'], 'Engine No': ['engineno', 'enginenumber', 'engine'],
-    'Color': ['color', 'colour'], 'Cost': ['cost', 'costprice'], 'Sales Price': ['salesprice', 'price', 'sellingprice'],
-  };
   const normalizeCol = s => [...str(s).toLowerCase()].filter(ch => /[\p{L}\p{N}]/u.test(ch)).join('');
   /** _resolve_columns -> [{field: column index}, missing fields] */
   function resolveColumns(columns, fields) {
@@ -504,54 +523,6 @@
     return { rows, width, columns };
   }
 
-  on('POST', '/api/purchase/bulk-upload', (p, d) => tx(st => {
-    if (!Array.isArray(d.rows)) fail('No file attached.');
-    const sh = sheet(d.rows);
-    let columns = sh.columns, data = sh.rows.slice(1);
-    let [resolved, missing] = resolveColumns(columns, REQUIRED_FIELDS);
-    let headerless = false;
-    // Real Prestige files often have NO header row: row 1 (data) got used as the header. Re-map by position.
-    if (missing.length === EXPECTED_ORDER.length && columns.length >= EXPECTED_ORDER.length) {
-      columns = EXPECTED_ORDER.concat(Array.from({ length: sh.width - EXPECTED_ORDER.length }, (_, i) => `extra_${i}`));
-      data = sh.rows;
-      [resolved, missing] = resolveColumns(columns, REQUIRED_FIELDS);
-      headerless = true;
-    }
-    if (missing.length) fail(`Missing/unrecognized column(s): ${missing.join(', ')}. Found: ${columns.join(', ')}`);
-
-    const vendorId = fkId(d.vendor_id), reference = txt(d.reference);
-    const po = insert(st, 'purchase_orders', { reference: reference || null, vendor_id: vendorId,
-      source_file: txt(d.filename) || 'upload.xlsx', notes: null, date_created: now() });
-    let count = 0, skipped = 0;
-    for (const r of data) {
-      const cell = f => r[resolved[f]];
-      const chassis = str(cell('Chassis No')).trim();
-      if (!chassis || st.inventory.some(b => b.chassis_no === chassis)) { skipped++; continue; }
-      let fields;
-      try {
-        fields = {
-          purchase_order_id: po.id, vendor_id: vendorId, brand: str(cell('Brand')).trim(),
-          model: str(cell('Model')).trim(), year: pyInt(pyFloat(cell('Year of Manufacture'))), chassis_no: chassis,
-          engine_no: str(cell('Engine No')).trim(), color: str(cell('Color')).trim(),
-          cost_price: pyFloat(truthy(cell('Cost')) ? cell('Cost') : 0),
-          sales_price: pyFloat(truthy(cell('Sales Price')) ? cell('Sales Price') : 0),
-          import_batch_ref: reference || null, status: 'Available', pdi_status: 'Pending',
-        };
-      } catch (e) { skipped++; continue; }
-      // the PC's UNIQUE(engine_no) turns this into a failed import, not a skipped row
-      if (st.inventory.some(b => b.engine_no === fields.engine_no))
-        fail('Import failed: UNIQUE constraint failed: inventory.engine_no', 500);
-      newBike(st, fields);
-      count++;
-    }
-    if (count === 0) fail('No valid new rows found to import.');
-    let msg = `Purchase order #${po.id} created. Added ${count} vehicle(s).`;
-    if (skipped) msg += ` Skipped ${skipped} row(s) (duplicate/blank/invalid).`;
-    if (headerless) msg += ' Note: file had no header row — columns matched by position ' +
-                           '(Brand, Model, Year, Chassis, Engine, Color, Cost, Sales Price).';
-    return { message: msg };
-  }));
-
   on('GET', '/api/purchase-orders', () => { const st = S(); return [...st.purchase_orders].sort(byIdDesc).map(p => poDict(st, p)); });
   on('GET', '/api/purchase-orders/<pid>', ({ pid }) => {
     const st = S(), po = need(get(st, 'purchase_orders', pid));
@@ -566,28 +537,6 @@
     po.vendor_id = fkId(d.vendor_id);
     po.notes = txt(d.notes) || null;
     return { message: `Purchase order #${po.id} updated.` };
-  }));
-
-  on('POST', '/api/purchase/manual', (p, d) => tx(st => {
-    const items = truthy(d.items) ? d.items : [];
-    if (!items.length) fail('Add at least one vehicle to the purchase.');
-    const vendorId = fkId(d.vendor_id), reference = txt(d.reference);
-    const po = insert(st, 'purchase_orders', { reference: reference || null, vendor_id: vendorId,
-                                               source_file: 'manual entry', notes: null, date_created: now() });
-    let added = 0;
-    const errors = [];
-    items.forEach((raw, i) => {
-      const [clean, err] = validateBike(st, raw && typeof raw === 'object' ? raw : {});
-      if (err) { errors.push(`Row ${i + 1}: ${err}`); return; }
-      clean.vendor_id = vendorId || clean.vendor_id;
-      clean.import_batch_ref = clean.import_batch_ref || reference || null;
-      newBike(st, { ...clean, status: 'Available', purchase_order_id: po.id });
-      added++;
-    });
-    if (added === 0) fail('No vehicles saved. ' + errors.join(' '));
-    let msg = `Purchase order #${po.id} created with ${added} vehicle(s).`;
-    if (errors.length) msg += ' Some rows were skipped: ' + errors.join(' | ');
-    return { message: msg, po_id: po.id, errors };
   }));
 
   // =========================================================================
@@ -608,6 +557,189 @@
     return { message: `Return note ${note.note_no} created for ${bikes.length} bike(s).`, id: note.id,
              note_no: note.note_no };
   }));
+
+  // =========================================================================
+  // HEAD OFFICE LINK (LINK_SPEC.md): HO stock copy, orders to HO, dispatches arrive as HO purchases
+  // =========================================================================
+  const nextOrderNo = st => nextSeq(st, 'ho_orders', 'order_no', `EHL-ORD-${year()}-`);
+  const marginPct = st => { try { return num(settingsOf(st).branch_margin_pct, 3); } catch (e) { return 3; } };
+  const hoStock = st => (st.link.ho && Array.isArray(st.link.ho.stock) ? st.link.ho.stock : []);
+  const hoStatus = o => (o.ho && o.ho.status) || '';
+  /** Still waiting for bikes: sent, and HO has not rejected or cancelled it. */
+  const isOpen = o => o.status === 'Sent' && !['Rejected', 'Cancelled'].includes(hoStatus(o));
+  const canCancel = o => o.status === 'Sent' && !['Dispatched', 'Received', 'Cancelled'].includes(hoStatus(o));
+  /** Status to show: ours once Cancelled/Received, else HO's (its 'New' = our 'Sent'). */
+  const orderStatus = o => (o.status !== 'Sent' ? o.status : hoStatus(o) && hoStatus(o) !== 'New' ? hoStatus(o) : 'Sent');
+  /** chassis -> order_no of our open orders */
+  function ordered(st) {
+    const m = {};
+    for (const o of st.ho_orders.filter(isOpen)) for (const l of o.lines) if (l.chassis_no) m[l.chassis_no] = o.order_no;
+    return m;
+  }
+  const hoOrderDict = o => ({
+    id: o.id, order_no: o.order_no, kind: o.kind, status: o.status, display_status: orderStatus(o),
+    reason: (o.ho && o.ho.reason) || '', date: ymdhm(o.date), lines: o.lines, customer_id: o.customer_id,
+    customer: o.customer, advance: o.advance, notes: o.notes || '', dn_no: (o.ho && o.ho.dn_no) || null,
+    bikes: (o.ho && o.ho.bikes) || [], can_cancel: canCancel(o),
+  });
+
+  on('GET', '/api/ho/stock', () => {
+    const st = S(), mine = ordered(st);
+    return { updated_at: (st.link.ho && st.link.ho.updated_at) || null,
+             stock: hoStock(st).map(b => ({ ...b, on_order: b.held_for || mine[b.chassis_no] || null })) };
+  });
+  on('GET', '/api/ho/orders', () => [...S().ho_orders].sort(byIdDesc).map(hoOrderDict));
+  on('POST', '/api/ho/orders', (p, d) => tx(st => {
+    const kind = d.kind;
+    if (!['restock', 'customer'].includes(kind)) fail('Order type must be restock or customer.');
+    if (!Array.isArray(d.lines) || !d.lines.length) fail('Add at least one bike or model to the order.');
+    let cust = null;
+    if (kind === 'customer') {
+      try { cust = get(st, 'customers', pyInt(d.customer_id)); } catch (e) { cust = null; }
+      if (!cust) fail('Select the customer for a pre-order.');
+    }
+    const stock = hoStock(st), taken = ordered(st), lines = [];
+    for (const raw of d.lines) {
+      const l = raw && typeof raw === 'object' ? raw : {};
+      if (txt(l.chassis_no)) {
+        const ch = txt(l.chassis_no), b = stock.find(x => x.chassis_no === ch);
+        if (!b) fail(`Chassis ${ch} is not in Head Office stock.`);
+        const held = b.held_for || taken[ch];
+        if (held) fail(`Chassis ${ch} is already on order (${held}).`);
+        taken[ch] = 'this order';
+        lines.push({ chassis_no: ch, brand: b.brand, model: b.model, color: b.color || '', sales_price: b.sales_price });
+      } else {
+        let qty;
+        try { qty = pyInt(l.qty == null || l.qty === '' ? 1 : l.qty); } catch (e) { qty = 0; }
+        if (!txt(l.brand) || !txt(l.model)) fail('A model request needs a brand and a model.');
+        if (qty < 1) fail('Quantity must be 1 or more.');
+        lines.push({ brand: txt(l.brand), model: txt(l.model), color: txt(l.color), qty });
+      }
+    }
+    let advance = null;
+    const a = d.advance && typeof d.advance === 'object' ? d.advance : {};
+    if (kind === 'customer' && truthy(a.amount)) {
+      let amount;
+      try { amount = round(num(a.amount), 2); } catch (e) { fail('Advance must be a number.'); }
+      if (amount < 0) fail('Advance cannot be negative.');
+      if (amount > 0) advance = { amount, method: txt(a.method) || 'Cash', reference: txt(a.reference), date: now() };
+    }
+    const o = insert(st, 'ho_orders', {
+      order_no: nextOrderNo(st), kind, status: 'Sent', date: now(), lines, customer_id: cust ? cust.id : null,
+      customer: cust ? { name: cust.name, phone: cust.phone || '', nic: cust.nic || '', address: cust.address || '' } : null,
+      advance, notes: txt(d.notes), ho: null });
+    return { message: `Order ${o.order_no} saved. Tap Sync to send it to Head Office.`, id: o.id, order_no: o.order_no };
+  }));
+  on('POST', '/api/ho/orders/<oid>/cancel', ({ oid }) => tx(st => {
+    const o = need(get(st, 'ho_orders', oid));
+    if (o.status === 'Cancelled') fail(`Order ${o.order_no} is already cancelled.`);
+    if (!canCancel(o)) fail(`Order ${o.order_no} was dispatched already and cannot be cancelled.`);
+    o.status = 'Cancelled';
+    let msg = `Order ${o.order_no} cancelled. Tap Sync to tell Head Office.`;
+    if (o.advance) msg += ` Refund the advance of LKR ${fmt0(o.advance.amount)} to the customer.`;
+    return { message: msg };
+  }));
+
+  /** Pre-order customer at the branch: the one picked, else matched by phone, else created. */
+  function preorderCustomer(st, o) {
+    const c = o.customer || {}, phone = txt(c.phone);
+    const found = get(st, 'customers', o.customer_id) || (phone && st.customers.find(x => txt(x.phone) === phone));
+    return found ? found.id : insert(st, 'customers', { ...customerFields(c), created_at: now() }).id;
+  }
+
+  /** ho.json -> draft (LINK_SPEC "Branch side rules"). Writes only what differs, so a repeat changes nothing. */
+  function applyHo(st, ho) {
+    const notes = [];
+    const copy = { stock: Array.isArray(ho.stock) ? ho.stock : [], updated_at: ho.updated_at || null };
+    if (JSON.stringify(st.link.ho) !== JSON.stringify(copy)) st.link.ho = copy;
+    const hoOrders = ho.orders && typeof ho.orders === 'object' ? ho.orders : {};
+    for (const o of st.ho_orders) {
+      const h = hoOrders[o.order_no];
+      if (!h || typeof h !== 'object') continue;
+      const next = { status: str(h.status), reason: str(h.reason), bikes: Array.isArray(h.bikes) ? h.bikes.map(str) : [],
+                     dn_no: h.dn_no || null };
+      if (JSON.stringify(o.ho) === JSON.stringify(next)) continue;
+      if (next.status !== hoStatus(o) && next.status === 'Accepted') notes.push(`Order ${o.order_no} accepted`);
+      if (next.status !== hoStatus(o) && next.status === 'Rejected')
+        notes.push(`Order ${o.order_no} rejected: ${next.reason || 'no reason given'}`);
+      o.ho = next;
+    }
+    const done = new Set(st.purchase_orders.map(p => p.from_dn).filter(Boolean)), hv = hoVendor(st);
+    for (const dn of Array.isArray(ho.dispatches) ? ho.dispatches : []) {
+      if (!dn || !dn.dn_no || done.has(dn.dn_no)) continue;
+      done.add(dn.dn_no);
+      const po = insert(st, 'purchase_orders', { reference: dn.dn_no, vendor_id: hv ? hv.id : null, source_file: 'HO dispatch',
+        notes: dn.order_no ? `Order ${dn.order_no}` : null, date_created: now(), from_dn: dn.dn_no });
+      const pct = marginPct(st), added = [];
+      for (const b of Array.isArray(dn.bikes) ? dn.bikes : []) {
+        const ch = txt(b && b.chassis_no);
+        if (!ch) continue;
+        const price = round(Number(b.sales_price) || 0, 2), had = st.inventory.find(x => x.chassis_no === ch);
+        if (had && had.status === 'Returned') {        // a bike we returned earlier, sent back by HO: back in stock
+          Object.assign(had, { status: 'Available', purchase_order_id: po.id, sales_price: price,   // return_note_id kept: the old note still lists it
+            cost_mode: 'percent', margin_pct: pct, margin_amount: 0, from_dn: dn.dn_no });
+          logCostChange(st, had, round(price * (1 - pct / 100), 2), 'Re-dispatched by Head Office');
+          added.push(had);
+          continue;
+        }
+        if (had) continue;
+        added.push(newBike(st, {
+          vendor_id: hv ? hv.id : null, purchase_order_id: po.id, brand: str(b.brand), model: str(b.model),
+          year: b.year ?? 0, chassis_no: ch, engine_no: str(b.engine_no), color: str(b.color), odometer: Number(b.odometer) || 0,
+          import_batch_ref: str(b.import_batch_ref), pdi_job_card_no: str(b.pdi_job_card_no),
+          pdi_status: b.pdi_status || 'Pending', sales_price: price, cost_mode: 'percent', margin_pct: pct, margin_amount: 0,
+          cost_price: round(price * (1 - pct / 100), 2), from_dn: dn.dn_no, ho_id: b.ho_id ?? null }));
+      }
+      notes.push(`Dispatch ${dn.dn_no}: ${added.length} bike${added.length === 1 ? '' : 's'} received`);
+      const o = st.ho_orders.find(x => x.order_no === dn.order_no);
+      if (!o) continue;
+      const cancelled = o.status === 'Cancelled';    // cancelled after HO dispatched: the bikes still arrive
+      o.status = 'Received';
+      if (o.kind !== 'customer' || cancelled || !added.length) continue;
+      const custId = preorderCustomer(st, o), adv = o.advance || {};
+      added.forEach((bike, i) => {                   // one reservation per bike; the advance goes on the first
+        const [res] = newReservation(st, { custId, bike, price: bike.sales_price, discount: 0, net: bike.sales_price,
+          advance: i === 0 ? adv.amount || 0 : 0, method: adv.method || 'Cash', notes: `Pre-order ${o.order_no}`,
+          reference: ['Pre-order advance', adv.reference].filter(Boolean).join(' · ') });
+        notes.push(`Reservation ${res.reservation_no} for ${o.customer ? o.customer.name : 'the customer'}`);
+      });
+    }
+    return notes;
+  }
+  /** Idempotent: a dry run on a copy first, then ONE Store.tx and only when something changes. */
+  async function linkApply(ho) {
+    if (!ho || typeof ho !== 'object') throw new Error('ho.json is not a Head Office link file.');
+    const dry = structuredClone(S());
+    applyHo(dry, ho);
+    if (JSON.stringify(dry) === JSON.stringify(S())) return [];
+    return tx(st => applyHo(st, ho));
+  }
+  /** ehaliyagoda.json (without updated_at). */
+  function linkBuild() {
+    const st = S(), hv = hoVendor(st), sold = [];
+    for (const o of st.sales_orders) {          // = the HO ledger: sold bikes at their current cost
+      const b = get(st, 'inventory', o.inventory_id);
+      if (b && b.status === 'Sold') sold.push({ chassis_no: b.chassis_no, brand: b.brand, model: b.model,
+                                                invoice_no: o.invoice_no, date: o.date_issued, cost: b.cost_price || 0 });
+    }
+    return {
+      v: 1, from: 'ehaliyagoda', branch_name: settingsOf(st).branch_name,
+      orders: st.ho_orders.map(o => ({ order_no: o.order_no, kind: o.kind, status: o.status, date: o.date,
+        lines: o.lines.map(l => (l.chassis_no ? { chassis_no: l.chassis_no } : { brand: l.brand, model: l.model, color: l.color, qty: l.qty })),
+        customer: o.customer, advance: o.advance, notes: o.notes })),
+      received: st.purchase_orders.filter(p => p.from_dn).map(p => p.from_dn),
+      returns: st.return_notes.map(n => ({ note_no: n.note_no, date: n.date_created, chassis: noteBikes(st, n).map(b => b.chassis_no) })),
+      account: {
+        margin_pct: marginPct(st), owed: hv ? balance(st, hv) : 0, sold,
+        payments: st.supplier_payments.filter(p => hv && p.vendor_id === hv.id).map(p => ({ payment_no: p.payment_no,
+          date: p.date_created, amount: p.amount, method: p.method, reference: p.reference || '' })),
+        at_branch: st.inventory.filter(b => b.status !== 'Returned').map(b => ({ chassis_no: b.chassis_no, brand: b.brand,
+          model: b.model, color: b.color || '', status: b.status, sales_price: b.sales_price, cost_price: b.cost_price,
+          cost_mode: b.cost_mode || null,
+          margin: b.cost_mode === 'fixed' ? b.margin_amount : b.cost_mode ? b.margin_pct : null })),   // % or LKR, per cost_mode
+      },
+    };
+  }
 
   // =========================================================================
   // GOODS (accessories / quantity stock)
@@ -1016,6 +1148,21 @@
     return bike;
   }
 
+  /** Insert an Active reservation (+ opening advance as its first payment), settle it if fully paid.
+      Callers validate. Returns [reservation, invoice_no | null]. */
+  function newReservation(st, { custId, bike, price, discount, net, advance, method, notes, reference = 'Opening advance' }) {
+    const res = insert(st, 'reservations', {
+      reservation_no: nextReservationNo(st), customer_id: custId, inventory_id: bike.id, gross_amount: price,
+      discount_amount: discount, net_amount: net, advance_amount: advance, balance_amount: net - advance,
+      payment_method: method, status: 'Active', sales_order_id: null, notes: notes || null,
+      date_created: now() });
+    bike.status = 'Reserved';
+    // An opening advance (if any) is the first entry in the payment ledger.
+    if (advance > 0) insert(st, 'payments', { reservation_id: res.id, amount: advance, method,
+                                              reference, date_created: now() });
+    return [res, settleIfPaid(st, res)];
+  }
+
   on('POST', '/api/reservations/create', (p, d) => tx(st => {
     let invId, custId, discount, advance;
     try {
@@ -1029,17 +1176,8 @@
     const [price, net, err] = priceAndNet(d, bike, discount);
     if (err) fail(err);
     if (advance > net) fail('Advance cannot exceed the net amount.');
-    const method = getd(d, 'payment_method', 'Cash');
-    const res = insert(st, 'reservations', {
-      reservation_no: nextReservationNo(st), customer_id: custId, inventory_id: bike.id, gross_amount: price,
-      discount_amount: discount, net_amount: net, advance_amount: advance, balance_amount: net - advance,
-      payment_method: method, status: 'Active', sales_order_id: null, notes: txt(d.notes) || null,
-      date_created: now() });
-    bike.status = 'Reserved';
-    // An opening advance (if any) is the first entry in the payment ledger.
-    if (advance > 0) insert(st, 'payments', { reservation_id: res.id, amount: advance, method,
-                                              reference: 'Opening advance', date_created: now() });
-    const invoiceNo = settleIfPaid(st, res);
+    const [res, invoiceNo] = newReservation(st, { custId, bike, price, discount, net, advance,
+                                                  method: getd(d, 'payment_method', 'Cash'), notes: txt(d.notes) });
     let msg = `Reservation ${res.reservation_no} created.`;
     if (invoiceNo) msg += ` Fully paid — Invoice ${invoiceNo} issued.`;
     return { message: msg, reservation_no: res.reservation_no, reservation_id: res.id, invoice_no: invoiceNo };
@@ -1182,6 +1320,13 @@
                                            payments: clone(resPayments(st, res)), settings: settingsOf(st) });
     return new Doc(blob, `Reservation_${safe(res.reservation_no)}.pdf`);
   });
+  on('GET', '/api/documents/preorder/<oid>', async ({ oid }) => {
+    const st = S(), o = need(get(st, 'ho_orders', oid));
+    if (o.kind !== 'customer') fail('Only a customer pre-order has a receipt.');
+    const customer = get(st, 'customers', o.customer_id) || o.customer || {};
+    const blob = await PDF().preorder({ order: clone(o), customer: clone(customer), settings: settingsOf(st) });
+    return new Doc(blob, `PreOrder_${safe(o.order_no)}.pdf`);
+  });
   // One-off leasing proforma (not stored), driven by query params, as on the Head Office PC
   on('GET', '/api/documents/leasing', async (p, d, q) => {
     let iid;
@@ -1285,5 +1430,6 @@
   on('GET', '/api/share/log/receipt/<sid>', ({ sid }) =>
     S().share_log.filter(l => l.counter_sale_id === sid).sort(byIdDesc).map(shareLogDict));
 
-  globalThis.Server = { request, waNumber, round, HO_NAME, ITEM_CATEGORIES, SUPPLIER_PAYMENT_METHODS };
+  globalThis.Server = { request, waNumber, round, HO_NAME, ITEM_CATEGORIES, SUPPLIER_PAYMENT_METHODS,
+                        link: { own: 'ehaliyagoda.json', peer: 'ho.json', build: linkBuild, apply: linkApply } };
 })();
