@@ -5,9 +5,10 @@
   const DB_NAME = 'ehl-pos', SCHEMA = 1;
   const TABLES = ['vendors', 'customers', 'purchase_orders', 'inventory', 'cost_changes', 'return_notes',
     'sales_orders', 'reservations', 'payments', 'share_log', 'items', 'stock_moves', 'goods_purchases',
-    'goods_purchase_lines', 'counter_sales', 'sale_lines', 'supplier_payments'];
+    'goods_purchase_lines', 'counter_sales', 'sale_lines', 'supplier_payments', 'ho_orders'];
   // = models.DEFAULT_SETTINGS on the PC
   const DEFAULT_SETTINGS = {
+    branch_margin_pct: '3',   // branch keeps this % of a Head Office bike's sales price (cost = price - margin)
     branch_name: 'Prestige Bikes — Ehaliyagoda Branch',
     legal_name: 'Auto Village',
     reg_no: '',
@@ -19,7 +20,7 @@
     wa_receipt_message: 'Thank you for shopping at Prestige Bikes — Ehaliyagoda Branch. ' +
       'Your receipt is attached.',
   };
-  const PHONE_SETTINGS = { pin_hash: '', gh_owner: '', gh_repo: '', gh_branch: 'main' };
+  const PHONE_SETTINGS = { pin_hash: '', gh_owner: '', gh_repo: '', gh_branch: 'main', link_repo: 'prestige-link' };
 
   const pad = n => String(n).padStart(2, '0');
   /** Local time as 'YYYY-MM-DDTHH:MM:SS' (never UTC). */
@@ -37,6 +38,7 @@
       settings: { ...DEFAULT_SETTINGS, ...PHONE_SETTINGS },
     };
     for (const t of TABLES) st[t] = [];
+    st.link = {};
     st.vendors.push({ id: 1, name: 'Prestige Bikes Head Office', contact_person: '', phone: '', address: '',
                       is_ho: true, created_at: now() });
     return st;
@@ -47,6 +49,7 @@
     st.settings = { ...DEFAULT_SETTINGS, ...PHONE_SETTINGS, ...(st.settings || {}) };
     st.meta.next_id = st.meta.next_id || {};
     for (const t of TABLES) if (!Array.isArray(st[t])) st[t] = [];
+    if (!st.link || typeof st.link !== 'object') st.link = {};   // last copy of the peer's link file (HO <-> branch)
     return st;
   }
 
@@ -55,7 +58,7 @@
       throw new Error('This file is not an Ehaliyagoda POS backup.');
     if (obj.meta.schema !== SCHEMA)
       throw new Error(`Unsupported backup version (schema ${obj.meta.schema}); this app reads schema ${SCHEMA}.`);
-    const bad = TABLES.filter(t => !Array.isArray(obj[t]));
+    const bad = TABLES.filter(t => obj[t] !== undefined && !Array.isArray(obj[t]));   // missing = added later, filled by normalize
     if (bad.length) throw new Error(`The backup is damaged: missing or invalid table(s) ${bad.join(', ')}.`);
     if (!obj.settings || typeof obj.settings !== 'object') throw new Error('The backup is damaged: settings missing.');
   }
