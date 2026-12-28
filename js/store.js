@@ -9,6 +9,8 @@
   // = models.DEFAULT_SETTINGS on the PC
   const DEFAULT_SETTINGS = {
     branch_margin_pct: '3',   // branch keeps this % of a Head Office bike's sales price (cost = price - margin)
+    reg_fee_cash: '30000',    // registration included in the bike price, passed to Head Office in full
+    reg_fee_leasing: '35000',
     branch_name: 'Prestige Bikes — Ehaliyagoda Branch',
     legal_name: 'Auto Village',
     reg_no: '',

@@ -188,6 +188,7 @@
       payment_method: o.payment_method, odometer_at_delivery: o.odometer_at_delivery || 0,
       date_issued: ymd(o.date_issued), goods_lines: goods, goods_total: goodsTotal,
       grand_total: round(o.net_amount + goodsTotal, 2),
+      reg_type: o.reg_type || 'none', reg_fee: o.reg_fee || 0, ho_amount: b ? b.cost_price || 0 : 0,
     };
   }
   const resPayments = (st, r) => st.payments.filter(p => p.reservation_id === r.id);
@@ -205,7 +206,7 @@
       gross_amount: r.gross_amount, discount_amount: r.discount_amount, net_amount: r.net_amount,
       advance_amount: r.advance_amount, paid_amount: paid, balance_amount: round(r.net_amount - paid, 2),
       payment_method: r.payment_method, status: r.status, sales_order_id: r.sales_order_id,
-      invoice_no: resInvoiceNo(st, r), payments: resPayments(st, r).map(paymentDict),
+      invoice_no: resInvoiceNo(st, r), payments: resPayments(st, r).map(paymentDict), reg_type: r.reg_type || 'none',
       date_created: ymd(r.date_created),
     };
   }
@@ -301,6 +302,11 @@
 
   on('GET', '/api/settings', () => settingsOf(S()));
   on('PUT', '/api/settings', (p, d) => tx(st => {
+    for (const k of Object.values(REG_SETTING)) if (has(d, k)) {
+      let fee;
+      try { fee = num(d[k]); } catch (e) { fee = -1; }
+      if (fee < 0) fail('The registration fee must be a number, e.g. 30000.');
+    }
     for (const k in d) if (has(Store.DEFAULT_SETTINGS, k)) st.settings[k] = str(d[k]).trim();   // never pin/gh/meta
     return { message: 'Settings saved.' };
   }));
@@ -425,6 +431,20 @@
     insert(st, 'cost_changes', { inventory_id: bike.id, old_cost: bike.cost_price, new_cost: newCost, reason,
                                  username: USER, date_created: now() });
     bike.cost_price = newCost;
+  }
+
+  // Registration is INCLUDED in the bike price and goes to Head Office in full, so the branch % is taken on the rest:
+  // cost = (price - fee) - % + fee, i.e. the usual cost plus the branch's % of the fee.
+  const REG_SETTING = { cash: 'reg_fee_cash', leasing: 'reg_fee_leasing' };
+  function regFee(st, type) {
+    if (type === 'none') return 0;
+    if (!has(REG_SETTING, type)) fail('Registration must be cash, leasing or none.');
+    return num(settingsOf(st)[REG_SETTING[type]]);
+  }
+  const regCost = (bike, oldFee, fee) => (bike.cost_mode === 'percent'
+    ? round(bike.cost_price + (fee - oldFee) * (bike.margin_pct || 0) / 100, 2) : bike.cost_price || 0);
+  function setRegCost(st, bike, cost) {
+    if (cost !== (bike.cost_price || 0)) logCostChange(st, bike, cost, 'Registration fee');
   }
 
   /** Sold/Reserved bike whose agreed net is now below its cost -> warning text, else null. */
@@ -720,7 +740,8 @@
     for (const o of st.sales_orders) {          // = the HO ledger: sold bikes at their current cost
       const b = get(st, 'inventory', o.inventory_id);
       if (b && b.status === 'Sold') sold.push({ chassis_no: b.chassis_no, brand: b.brand, model: b.model,
-                                                invoice_no: o.invoice_no, date: o.date_issued, cost: b.cost_price || 0 });
+                                                invoice_no: o.invoice_no, date: o.date_issued, cost: b.cost_price || 0,
+                                                reg_fee: o.reg_fee || 0 });
     }
     return {
       v: 1, from: 'ehaliyagoda', branch_name: settingsOf(st).branch_name,
@@ -1012,7 +1033,8 @@
       for (const o of st.sales_orders) {
         const b = get(st, 'inventory', o.inventory_id);
         if (b && b.status === 'Sold')
-          raw.push([o.date_issued, o.invoice_no, `${b.brand} ${b.model} · ${b.chassis_no}`, b.cost_price || 0, 0]);
+          raw.push([o.date_issued, o.invoice_no, `${b.brand} ${b.model} · ${b.chassis_no}` +
+            (o.reg_fee ? ` · incl. registration ${lkr(o.reg_fee)}` : ''), b.cost_price || 0, 0]);
       }
     }
     for (const g of st.goods_purchases.filter(x => x.vendor_id === vendor.id && x.payment === 'Credit')) {
@@ -1127,13 +1149,13 @@
   function settleIfPaid(st, res) {
     if (res.status !== 'Active') return resInvoiceNo(st, res);
     if (paidTotal(st, res) + 0.01 < res.net_amount) return null;
-    const bike = get(st, 'inventory', res.inventory_id);
+    const bike = get(st, 'inventory', res.inventory_id), reg_type = res.reg_type || 'none', reg_fee = regFee(st, reg_type);
     const order = insert(st, 'sales_orders', {
       invoice_no: nextInvoiceNo(st), customer_id: res.customer_id, inventory_id: res.inventory_id,
       gross_amount: res.gross_amount, discount_amount: res.discount_amount, net_amount: res.net_amount,
       odometer_at_delivery: (bike ? bike.odometer : 0) || 0, payment_method: 'Reservation settled',
-      date_issued: now() });
-    if (bike) bike.status = 'Sold';
+      date_issued: now(), reg_type, reg_fee });
+    if (bike) { setRegCost(st, bike, regCost(bike, 0, reg_fee)); bike.status = 'Sold'; }
     Object.assign(res, { status: 'Completed', sales_order_id: order.id, balance_amount: 0 });
     return order.invoice_no;
   }
@@ -1150,12 +1172,13 @@
 
   /** Insert an Active reservation (+ opening advance as its first payment), settle it if fully paid.
       Callers validate. Returns [reservation, invoice_no | null]. */
-  function newReservation(st, { custId, bike, price, discount, net, advance, method, notes, reference = 'Opening advance' }) {
+  function newReservation(st, { custId, bike, price, discount, net, advance, method, notes, reference = 'Opening advance',
+                                reg_type = 'cash' }) {
     const res = insert(st, 'reservations', {
       reservation_no: nextReservationNo(st), customer_id: custId, inventory_id: bike.id, gross_amount: price,
       discount_amount: discount, net_amount: net, advance_amount: advance, balance_amount: net - advance,
       payment_method: method, status: 'Active', sales_order_id: null, notes: notes || null,
-      date_created: now() });
+      date_created: now(), reg_type });
     bike.status = 'Reserved';
     // An opening advance (if any) is the first entry in the payment ledger.
     if (advance > 0) insert(st, 'payments', { reservation_id: res.id, amount: advance, method,
@@ -1173,11 +1196,12 @@
     const bike = sellableBike(st, invId, 'This vehicle is already reserved.');
     if (!get(st, 'customers', custId)) fail('Selected customer does not exist.');
     if (discount < 0 || advance < 0) fail('Discount and advance cannot be negative.');
-    const [price, net, err] = priceAndNet(d, bike, discount);
+    const reg_type = getd(d, 'reg_type', 'none'), cost_price = regCost(bike, 0, regFee(st, reg_type));
+    const [price, net, err] = priceAndNet(d, { ...bike, cost_price }, discount);
     if (err) fail(err);
     if (advance > net) fail('Advance cannot exceed the net amount.');
     const [res, invoiceNo] = newReservation(st, { custId, bike, price, discount, net, advance,
-                                                  method: getd(d, 'payment_method', 'Cash'), notes: txt(d.notes) });
+                                                  method: getd(d, 'payment_method', 'Cash'), notes: txt(d.notes), reg_type });
     let msg = `Reservation ${res.reservation_no} created.`;
     if (invoiceNo) msg += ` Fully paid — Invoice ${invoiceNo} issued.`;
     return { message: msg, reservation_no: res.reservation_no, reservation_id: res.id, invoice_no: invoiceNo };
@@ -1192,6 +1216,7 @@
     const bal = round(res.net_amount - paidTotal(st, res), 2);
     if (amount > bal + 0.01) fail(`Payment exceeds the outstanding balance (${round(bal, 0).toFixed(0)}).`);
     const method = (truthy(d.method) ? String(d.method) : 'Cash').trim();
+    if (has(d, 'reg_type')) { regFee(st, d.reg_type); res.reg_type = d.reg_type; }   // cash deal turned into leasing, or back
     insert(st, 'payments', { reservation_id: res.id, amount, method, reference: txt(d.reference) || null,
                              date_created: now() });
     res.balance_amount = round(res.net_amount - paidTotal(st, res), 2);
@@ -1200,7 +1225,7 @@
     let msg = `${method} payment of ${fmt0(amount)} recorded.`;
     if (invoiceNo) msg += ` Reservation fully paid — Invoice ${invoiceNo} issued.`;
     return { message: msg, paid_amount: paid, balance_amount: round(res.net_amount - paid, 2), invoice_no: invoiceNo,
-             order_id: res.sales_order_id };
+             order_id: res.sales_order_id, warning: invoiceNo ? costWarning(st, get(st, 'inventory', res.inventory_id)) : null };
   }));
 
   on('POST', '/api/reservations/<rid>/cancel', ({ rid }) => tx(st => {
@@ -1225,14 +1250,16 @@
     if (discount < 0) fail('Discount cannot be negative.');
     const bike = sellableBike(st, invId, 'This vehicle is reserved — complete it from Reservations.');
     if (!get(st, 'customers', custId)) fail('Selected customer does not exist.');
-    const [price, net, err] = priceAndNet(d, bike, discount);
+    const reg_type = getd(d, 'reg_type', 'none'), reg_fee = regFee(st, reg_type), cost_price = regCost(bike, 0, reg_fee);
+    const [price, net, err] = priceAndNet(d, { ...bike, cost_price }, discount);
     if (err) fail(err);
     const goods = truthy(d.goods) ? goodsLines(st, d.goods) : [];
     const order = insert(st, 'sales_orders', {
       invoice_no: nextInvoiceNo(st), customer_id: custId, inventory_id: bike.id, gross_amount: price,
       discount_amount: discount, net_amount: net,
       odometer_at_delivery: pyFloat(truthy(d.odometer) ? d.odometer : bike.odometer || 0),
-      payment_method: getd(d, 'payment_method', 'Cash'), date_issued: now() });
+      payment_method: getd(d, 'payment_method', 'Cash'), date_issued: now(), reg_type, reg_fee });
+    setRegCost(st, bike, cost_price);
     bike.status = 'Sold';
     writeSaleLines(st, goods, order.invoice_no, { sales_order_id: order.id });
     return { message: `Invoice ${order.invoice_no} recorded.`, invoice_no: order.invoice_no, order_id: order.id };
@@ -1249,7 +1276,7 @@
 
   on('GET', '/api/orders', () => { const st = S(); return [...st.sales_orders].sort(byIdDesc).map(o => orderDict(st, o)); });
 
-  /** Edit an invoice: price, discount, payment method, odometer (net recalculated). */
+  /** Edit an invoice: price, discount, payment method, odometer (net recalculated), registration (moves what HO is owed). */
   on('PUT', '/api/orders/<oid>', ({ oid }, d) => tx(st => {
     const order = need(get(st, 'sales_orders', oid));
     let discount, odo, price;
@@ -1262,7 +1289,9 @@
     if (discount < 0) fail('Discount cannot be negative.');
     if (discount > price) fail('Discount cannot exceed the gross amount.');
     const bike = get(st, 'inventory', order.inventory_id);
-    const cost = bike ? bike.cost_price : 0;
+    const oldFee = order.reg_fee || 0, reg_type = getd(d, 'reg_type', order.reg_type || 'none');
+    const reg_fee = reg_type === (order.reg_type || 'none') ? oldFee : regFee(st, reg_type);   // same type keeps the fee it was sold with
+    const cost = bike ? regCost(bike, oldFee, reg_fee) : 0;
     if (price - discount < (cost || 0)) fail(belowCostMsg(cost || 0));
     if (truthy(d.customer_id)) {
       let cust;
@@ -1271,7 +1300,8 @@
       order.customer_id = cust.id;
     }
     Object.assign(order, { gross_amount: price, discount_amount: discount, net_amount: round(price - discount, 2),
-                           odometer_at_delivery: odo });
+                           odometer_at_delivery: odo, reg_type, reg_fee });
+    if (bike) setRegCost(st, bike, cost);
     if (truthy(d.payment_method)) order.payment_method = d.payment_method;
     return { message: `Invoice ${order.invoice_no} updated.` };
   }));

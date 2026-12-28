@@ -159,7 +159,7 @@ function statusPill(s){
   return `<span class="status-pill ${c}">${esc(s)}</span>`;
 }
 function row(label, value){ return `<div class="flex justify-between gap-3"><span class="opacity-60">${label}</span><span class="text-right">${value}</span></div>`; }
-function payOptions(sel){ return PAY_METHODS.map(p=>`<option ${p===sel?'selected':''}>${p}</option>`).join(''); }
+function payOptions(sel){ return (sel && !PAY_METHODS.includes(sel) ? [sel, ...PAY_METHODS] : PAY_METHODS).map(p=>`<option ${p===sel?'selected':''}>${p}</option>`).join(''); }
 function fail(boxId){ return e => { const b = $(boxId); if(b) b.innerHTML = `<p class="text-xs opacity-60 col-span-full">${esc(e.message)}</p>`; }; }
 
 /* ------------------------------------------------------------------ modals */
@@ -476,7 +476,7 @@ function marginForm(id){
     <div id="mg-seg"></div>
     <div class="mt-3"><label id="mg-label" class="field-label"></label><input id="mg-val" type="number" inputmode="decimal" class="input-field" oninput="marginCalc()"></div>
     <div id="mg-preview" class="surface rounded-2xl p-3 text-sm space-y-1 mt-3"></div>
-    <p class="text-[11px] opacity-60 mt-2">The cost follows the price until the bike is sold. The most discount allowed is the margin.</p>
+    <p class="text-[11px] opacity-60 mt-2">The cost follows the price until the bike is sold. The most discount allowed is the margin. When the bike is sold, the % is taken after the registration fee.</p>
     <p class="field-label mt-4">History</p><div class="max-h-48 overflow-y-auto">${costHist(b)}</div>`,
     `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Cancel</button>
      <button id="mg-save" onclick="saveMargin()" class="btn-primary px-5 rounded-xl text-sm">Save margin</button>`);
@@ -505,6 +505,22 @@ async function saveMargin(){
     showToast(data.message); if(data.warning) showToast(data.warning, 'warning');
     closeModal(); await refreshInventory(); renderInventory();
   }catch(e){ showToast(e.message, 'error'); }
+}
+
+/* Registration: included in the bike price, passed to Head Office in full. oldFee = the fee already in the bike's cost (invoice edit) */
+const REG_LABELS = {cash:'Cash deal', leasing:'Leasing', none:'Not included'};
+function regField(p, sel = 'cash', oldFee = 0){
+  const s = {...Store.DEFAULT_SETTINGS, ...Store.state.settings};
+  return `<div><label class="field-label">Registration fee (in the price)</label><select id="${p}-reg" data-old="${oldFee}" onchange="dealCalc('${p}')" class="input-field">${
+    Object.entries(REG_LABELS).map(([k, l]) => { const fee = k === 'none' ? 0 : k === sel && oldFee ? oldFee : Number(s['reg_fee_' + k]);
+      return `<option value="${k}" data-fee="${fee}" ${k === sel ? 'selected' : ''}>${l}${fee ? ` · ${money(fee)}` : ''}</option>`; }).join('')}</select></div>`;
+}
+function regFee(p){ return Number($(`${p}-reg`).selectedOptions[0].dataset.fee); }
+/* Leasing DO means the leasing fee. A reservation can be a leasing deal with a cash advance, so only a sale switches back. */
+function payChanged(sel, p){
+  const r = $(`${p}-reg`); if(r.value === 'none') return;
+  if(sel.value === 'Leasing DO') r.value = 'leasing'; else if(p === 'sale' || p === 'so') r.value = 'cash';
+  dealCalc(p);
 }
 
 /* --------------------------------------------- Sell / Reserve shared form */
@@ -554,9 +570,12 @@ function dealCalc(p){
   const sum = $(`${p}-summary`); if(!sum) return;
   const b = bikeById($(`${p}-bike`).value);
   if(!b){ sum.innerHTML = '<p class="opacity-50 text-center">Select a bike.</p>'; $(`${p}-submit`).disabled = true; return; }
-  const price = num(`${p}-price`), disc = num(`${p}-disc`), net = price - disc, below = net < (b.cost_price || 0);
+  const price = num(`${p}-price`), disc = num(`${p}-disc`), net = price - disc, fee = regFee(p);
+  // the branch % is not taken on the registration fee, so that share goes back into the cost (same sum as the backend)
+  const cost = (b.cost_price || 0) + (b.cost_mode === 'percent' ? Math.round((fee - $(`${p}-reg`).dataset.old) * b.margin_pct) / 100 : 0), below = net < cost - 0.005;
   let html = row('Price', `<span class="font-mono">${money(price)}</span>`) + row('Discount', `<span class="font-mono">- ${money(disc)}</span>`) +
     `<div class="flex justify-between items-center pt-2 border-t border-black/10"><span class="font-bold text-[#D31D24]">NET</span><span class="font-display font-bold text-lg text-[#D31D24]">${money(net)}</span></div>`;
+  if(fee) html += row('Includes registration', `<span class="font-mono">${money(fee)}</span>`);
   if(p === 'res'){
     const adv = num('res-adv');
     html += row('Advance', `<span class="font-mono text-green-600">- ${money(adv)}</span>`) +
@@ -566,7 +585,7 @@ function dealCalc(p){
     html += row('Accessories', `<span class="font-mono">${money(cartTotal('bk'))}</span>`) +
       `<div class="flex justify-between items-center pt-2 border-t border-black/10"><span class="font-bold">GRAND TOTAL</span><span class="font-display font-bold text-lg">${money(net + cartTotal('bk'))}</span></div>`;
   }
-  if(below) html += `<p class="below-cost pt-1">Below purchase cost (${money(b.cost_price)})</p>`;
+  if(below) html += `<p class="below-cost pt-1">Below purchase cost (${money(cost)})</p>`;
   sum.innerHTML = html;
   $(`${p}-submit`).disabled = below || price <= 0 || (p === 'sale' && cartBlocked('bk'));
 }
@@ -577,9 +596,10 @@ function moduleSales(content){
   if(sellMode === 'counter') return renderCounter();
   $('sell-body').innerHTML = dealForm('sale', `
     <div class="grid grid-cols-2 gap-3">
-      <div><label class="field-label">Payment</label><select id="sale-pay" class="input-field">${payOptions()}</select></div>
+      <div><label class="field-label">Payment</label><select id="sale-pay" onchange="payChanged(this,'sale')" class="input-field">${payOptions()}</select></div>
       <div><label class="field-label">Odometer (km)</label><input id="sale-odo" type="number" inputmode="numeric" value="0" class="input-field"></div>
     </div>
+    ${regField('sale')}
     <details class="surface rounded-2xl p-3" ${carts.bk.length ? 'open' : ''}>
       <summary class="tap cursor-pointer font-semibold text-sm">🪖 ＋ Add accessories (optional)</summary>
       <div class="space-y-2 mt-2">${pickerHtml('bk')}<div id="bk-cart" class="space-y-2"></div></div>
@@ -594,7 +614,7 @@ async function processSale(){
   const btn = $('sale-submit'); btn.disabled = true;
   try{
     const data = await send('/api/sales/create', {inventory_id:bike, customer_id:cust, price:$('sale-price').value,
-      discount:$('sale-disc').value || 0, odometer:$('sale-odo').value || 0, payment_method:$('sale-pay').value,
+      discount:$('sale-disc').value || 0, odometer:$('sale-odo').value || 0, payment_method:$('sale-pay').value, reg_type:$('sale-reg').value,
       goods:cartLines('bk')});
     showToast(data.message); carts.bk = [];
     saleDoneModal(data.order_id, data.invoice_no, 'sales');
@@ -616,8 +636,9 @@ function moduleReservations(content){
       <div>${dealForm('res', `
         <div class="grid grid-cols-2 gap-3">
           <div><label class="field-label">Advance (LKR)</label><input id="res-adv" type="number" inputmode="decimal" value="0" class="input-field" oninput="dealCalc('res')"></div>
-          <div><label class="field-label">Advance paid via</label><select id="res-pay" class="input-field">${payOptions()}</select></div>
+          <div><label class="field-label">Advance paid via</label><select id="res-pay" onchange="payChanged(this,'res')" class="input-field">${payOptions()}</select></div>
         </div>
+        ${regField('res')}
         <div><label class="field-label">Note (optional)</label><input id="res-note" class="input-field" placeholder="e.g. collect by Fri"></div>`,
         'Reserve Bike', 'processReservation')}</div>
       <div><h3 class="${H3}">Reservations</h3><div id="res-list" class="grid gap-3">${skeleton(2)}</div></div>
@@ -630,7 +651,7 @@ async function processReservation(){
   if(!bike || !cust) return showToast('Select a bike and a customer.', 'error');
   try{
     const data = await send('/api/reservations/create', {inventory_id:bike, customer_id:cust, price:$('res-price').value,
-      discount:$('res-disc').value || 0, advance:num('res-adv'), payment_method:$('res-pay').value, notes:$('res-note').value});
+      discount:$('res-disc').value || 0, advance:num('res-adv'), payment_method:$('res-pay').value, reg_type:$('res-reg').value, notes:$('res-note').value});
     showToast(data.message);
     const msg = data.invoice_no
       ? `Reservation <b class="font-mono">${esc(data.reservation_no)}</b> is fully paid — Invoice <b class="font-mono">${esc(data.invoice_no)}</b> issued.`
@@ -652,6 +673,7 @@ function resCard(r){
         ${row('Net', `<span class="font-mono">${money(r.net_amount)}</span>`)}
         ${row('Paid', `<span class="font-mono text-green-600">${money(r.paid_amount)}</span>`)}
         ${row('<b>Balance</b>', `<b class="font-mono" style="color:#2563eb">${money(r.balance_amount)}</b>`)}
+        ${r.status === 'Active' ? row('Registration', REG_LABELS[r.reg_type]) : ''}
         ${r.invoice_no ? row('Invoice', `<span class="font-mono">${esc(r.invoice_no)}</span>`) : ''}
       </div>
       <div class="grid grid-cols-2 gap-2 mt-3">
@@ -681,8 +703,9 @@ function paymentForm(id){
     <div class="mb-3"><p class="field-label">Payment ledger</p><div class="surface rounded-lg p-2 max-h-32 overflow-y-auto">${ledger}</div></div>
     <div class="grid grid-cols-2 gap-3">
       <div><label class="field-label">Amount (LKR) *</label><input id="pay-amt" type="number" inputmode="decimal" class="input-field" value="${esc(r.balance_amount||0)}"></div>
-      <div><label class="field-label">Method</label><select id="pay-method" class="input-field">${payOptions()}</select></div>
+      <div><label class="field-label">Method</label><select id="pay-method" onchange="payChanged(this,'pay')" class="input-field">${payOptions()}</select></div>
     </div>
+    <div class="mt-3">${regField('pay', r.reg_type)}</div>
     <div class="mt-3"><label class="field-label">Reference (optional)</label><input id="pay-ref" class="input-field" placeholder="Receipt / DO no."></div>
     <p class="text-[11px] opacity-50 mt-2">Paying the full balance issues the invoice automatically.</p>`,
     `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Close</button>
@@ -692,8 +715,8 @@ async function doAddPayment(id){
   const amount = num('pay-amt');
   if(!(amount > 0)) return showToast('Enter a payment amount.', 'error');
   try{
-    const data = await send(`/api/reservations/${id}/payment`, {amount, method:$('pay-method').value, reference:$('pay-ref').value});
-    showToast(data.message); closeModal();
+    const data = await send(`/api/reservations/${id}/payment`, {amount, method:$('pay-method').value, reference:$('pay-ref').value, reg_type:$('pay-reg').value});
+    showToast(data.message); if(data.warning) showToast(data.warning, 'warning'); closeModal();
     if(data.invoice_no) saleDoneModal(data.order_id, data.invoice_no, currentModule);
     else openFeature(currentModule);
   }catch(e){ showToast(e.message, 'error'); }
@@ -1223,6 +1246,10 @@ function renderSummarySales(){
           ${row('<b>Net</b>', `<b class="font-mono">${money(o.net_amount)}</b>`)}
           ${o.goods_total ? row('Accessories', `<span class="font-mono">${money(o.goods_total)}</span>`) + row('<b>Total</b>', `<b class="font-mono">${money(o.grand_total)}</b>`) : ''}
           ${row('Payment', esc(o.payment_method))}
+          ${row('Registration', o.reg_fee ? `${REG_LABELS[o.reg_type]} · <span class="font-mono">${money(o.reg_fee)}</span>` : 'Not included')}
+          ${row('Branch commission', `<span class="font-mono">${money(o.net_amount - o.ho_amount)}</span>`)}
+          ${row('<b>Pay Head Office</b>', `<b class="font-mono">${money(o.ho_amount)}</b>`)}
+          ${o.reg_fee ? `<p class="text-[11px] opacity-60 text-right">= bike ${money(o.ho_amount - o.reg_fee)} + registration ${money(o.reg_fee)}</p>` : ''}
         </div>
         <div class="grid grid-cols-2 gap-2 mt-3">
           <button onclick="soForm(${o.id})" class="btn-ghost text-xs">Edit</button>
@@ -1243,8 +1270,9 @@ async function soForm(id){
         <div><label class="field-label">Price (LKR)</label><input id="so-price" type="number" inputmode="decimal" class="input-field" value="${esc(o.gross_amount)}" oninput="dealCalc('so')"></div>
         <div><label class="field-label">Discount (LKR)</label><input id="so-disc" type="number" inputmode="decimal" class="input-field" value="${esc(o.discount_amount||0)}" oninput="dealCalc('so')"></div>
         <div><label class="field-label">Odometer (km)</label><input id="so-odo" type="number" inputmode="numeric" class="input-field" value="${esc(o.odometer_at_delivery||0)}"></div>
-        <div><label class="field-label">Payment</label><select id="so-pay" class="input-field">${payOptions(o.payment_method)}</select></div>
+        <div><label class="field-label">Payment</label><select id="so-pay" onchange="payChanged(this,'so')" class="input-field">${payOptions(o.payment_method)}</select></div>
       </div>
+      ${regField('so', o.reg_type, o.reg_fee)}
       <div id="so-summary" class="surface rounded-2xl p-3 text-sm space-y-1"></div>
     </div>`,
     `<button onclick="closeModal()" class="btn-ghost px-4 text-sm">Cancel</button>
@@ -1255,7 +1283,7 @@ async function saveSO(id){
   if(!$('so-cust').value) return showToast('Select a customer.', 'error');
   try{
     const data = await send(`/api/orders/${id}`, {customer_id:$('so-cust').value, price:$('so-price').value,
-      discount:$('so-disc').value || 0, odometer:$('so-odo').value || 0, payment_method:$('so-pay').value}, 'PUT');
+      discount:$('so-disc').value || 0, odometer:$('so-odo').value || 0, payment_method:$('so-pay').value, reg_type:$('so-reg').value}, 'PUT');
     showToast(data.message); closeModal(); switchSummaryTab('s');
   }catch(e){ showToast(e.message, 'error'); }
 }
@@ -2052,7 +2080,8 @@ function generateLeasing(){
 }
 
 /* --------------------------------------------------------------- Settings */
-const SETTING_FIELDS = [['branch_name','Branch name'],['branch_margin_pct','Branch margin (%) on new Head Office bikes'],['legal_name','Authorised by (legal name)'],
+const SETTING_FIELDS = [['branch_name','Branch name'],['branch_margin_pct','Branch margin (%) on new Head Office bikes'],
+  ['reg_fee_cash','Registration fee, cash deal (LKR)'],['reg_fee_leasing','Registration fee, leasing (LKR)'],['legal_name','Authorised by (legal name)'],
   ['branch_address','Branch address'],['branch_phone','Branch phone'],['ho_address','Head Office address']];
 
 function moduleSettings(content){
